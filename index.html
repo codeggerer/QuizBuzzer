@@ -3791,8 +3791,22 @@
                 iceServers: [
                     { urls: 'stun:stun.l.google.com:19302' },
                     { urls: 'stun:stun1.l.google.com:19302' },
-                    { urls: 'stun:stun2.l.google.com:19302' },
-                    { urls: 'stun:stun.cloudflare.com:3478' }
+                    { urls: 'stun:stun.cloudflare.com:3478' },
+                    {
+                        urls: 'turn:openrelay.metered.ca:80',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turn:openrelay.metered.ca:443',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    }
                 ]
             }
         };
@@ -3914,7 +3928,13 @@
                     const now = Date.now();
                     this.endpoints.forEach((ep, epId) => {
                         if (ep.isLocal) return;
-                        if (now - ep.lastSeen > 11000 || !ep.conn || !ep.conn.open) {
+                        if (!ep.opened) {
+                            if (now - ep.createdAt > 20000) {
+                                this.handleEndpointDisconnect(epId);
+                            }
+                            return;
+                        }
+                        if (now - ep.lastSeen > 12000 || !ep.conn || !ep.conn.open) {
                             this.handleEndpointDisconnect(epId);
                         } else {
                             try { ep.conn.send({ event: '__ping' }); } catch (e) {}
@@ -3927,6 +3947,8 @@
                 const ep = {
                     id: '__local_host__',
                     isLocal: true,
+                    opened: true,
+                    createdAt: Date.now(),
                     conn: null,
                     send: sendFn,
                     clientId: null,
@@ -3944,6 +3966,8 @@
                 const ep = {
                     id: epId,
                     isLocal: false,
+                    opened: !!conn.open,
+                    createdAt: Date.now(),
                     conn,
                     send: (event, data) => {
                         if (conn.open) {
@@ -3958,7 +3982,13 @@
                 };
                 this.endpoints.set(epId, ep);
 
+                conn.on('open', () => {
+                    ep.opened = true;
+                    ep.lastSeen = Date.now();
+                });
+
                 conn.on('data', (msg) => {
+                    ep.opened = true;
                     ep.lastSeen = Date.now();
                     if (!msg || typeof msg !== 'object') return;
                     if (msg.event === '__pong') return;
@@ -4244,6 +4274,9 @@
                         }
                     });
 
+                    ep.opened = true;
+                    ep.lastSeen = Date.now();
+                    this.endpoints.set(ep.id, ep);
                     ep.clientId = assignedCid;
                     ep.userRole = validRole;
                     ep.userName = safeName;
@@ -5184,7 +5217,7 @@
 
                     ensurePeer().then((p) => {
                         if (isDestroyed) { isConnecting = false; return; }
-                        const conn = p.connect(targetPeerId, { reliable: true });
+                        const conn = p.connect(targetPeerId, { serialization: 'json' });
                         remoteConn = conn;
                         let connOpened = false;
 
@@ -5201,7 +5234,7 @@
                                     });
                                 }
                             }
-                        }, 8000);
+                        }, 15000);
 
                         conn.on('open', () => {
                             connOpened = true;
