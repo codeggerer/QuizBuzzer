@@ -554,21 +554,182 @@
             transform: scale(1.03);
         }
 
+        .ui-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            vertical-align: middle;
+        }
+
+        .ui-icon svg {
+            display: block;
+        }
+
+        /* In-App Toast Notification (replaces browser alert()) */
+        #app-toast {
+            position: fixed;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-10px);
+            z-index: 10000;
+            max-width: min(460px, 90vw);
+            padding: 12px 18px;
+            border-radius: 14px;
+            background: rgba(16, 20, 32, 0.94);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #f8fafc;
+            font-size: 0.9rem;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.22s ease, transform 0.22s ease;
+        }
+
+        #app-toast.visible {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+            pointer-events: auto;
+        }
+
+        #app-toast.toast-error {
+            border-color: rgba(244, 63, 94, 0.55);
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65), 0 0 24px rgba(244, 63, 94, 0.22);
+        }
+
+        #app-toast.toast-success {
+            border-color: rgba(74, 222, 128, 0.5);
+            box-shadow: 0 18px 45px rgba(0, 0, 0, 0.65), 0 0 24px rgba(34, 197, 94, 0.2);
+        }
+
+        @keyframes inputShake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-6px); }
+            40% { transform: translateX(6px); }
+            60% { transform: translateX(-4px); }
+            80% { transform: translateX(4px); }
+        }
+
+        .input-shake {
+            animation: inputShake 0.36s ease;
+            border-color: rgba(244, 63, 94, 0.75) !important;
+        }
+
+        /* Player Top Bar & Identity Pill */
+        #player-top-bar {
+            position: fixed;
+            top: 14px;
+            left: 16px;
+            right: 16px;
+            z-index: 60;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+
+        #player-top-bar > * {
+            pointer-events: auto;
+        }
+
+        .player-identity-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 14px;
+            border-radius: 999px;
+            background: rgba(14, 17, 28, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 0.78rem;
+            font-weight: 800;
+            letter-spacing: 0.7px;
+            color: #e2e8f0;
+            text-transform: uppercase;
+        }
+
+        .player-identity-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            box-shadow: 0 0 8px currentColor;
+        }
+
+        .player-identity-mode {
+            color: #94a3b8;
+            font-weight: 700;
+        }
+
+        /* Crisp SVG Survival Hearts */
+        .survival-hearts-row {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .survival-heart-svg {
+            display: block;
+            filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.45));
+        }
+
+        .survival-heart-svg.empty {
+            opacity: 0.22;
+            filter: none;
+        }
+
+        .settings-accordion-header span:first-child {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+        }
+
+        .ctrl-mode-tab {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .tool-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+
         .leave-corner-btn {
             position: fixed;
             top: 14px;
             left: 14px;
             z-index: 60;
-            background: rgba(255, 255, 255, 0.06);
+            background: rgba(14, 17, 28, 0.72);
+            backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.1);
-            color: rgba(255, 255, 255, 0.55);
+            color: rgba(226, 232, 240, 0.75);
             border-radius: 10px;
-            padding: 6px 10px;
+            padding: 7px 12px;
             font-size: 0.78rem;
             font-weight: 700;
             cursor: pointer;
-            opacity: 0.45;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            opacity: 0.72;
             transition: all 0.2s ease;
+        }
+
+        #player-top-bar .leave-corner-btn {
+            position: static;
         }
 
         .leave-corner-btn:hover {
@@ -3024,7 +3185,10 @@
     <div id="bg-light"></div>
 
     <!-- Connection Status Banner -->
-    <div id="connection-banner" class="hidden">⚡ Verbindung unterbrochen – verbinde neu...</div>
+    <div id="connection-banner" class="hidden">Verbindung unterbrochen – verbinde neu...</div>
+
+    <!-- In-App Toast Notification -->
+    <div id="app-toast" class="hidden" role="alert"></div>
     
     <!-- Settings Menu -->
     <div id="settings-menu" class="hidden">
@@ -3044,7 +3208,7 @@
             <div class="setting-item flex-row"><label style="margin:0">Negativer Score</label><label class="switch"><input type="checkbox" id="allow-negative"><span class="slider"></span></label></div>
             <div class="setting-item" style="margin-top: 8px;">
                 <button type="button" id="ctrl-pin-toggle-btn" class="join-btn" style="width: 100%; padding: 12px; font-size: 0.95rem; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s ease;" onclick="toggleGamePin()">
-                    <span id="ctrl-pin-btn-icon">🔑</span>
+                    <span id="ctrl-pin-btn-icon" class="ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span>
                     <span id="ctrl-pin-btn-text">GAME PIN AUSBLENDEN</span>
                 </button>
             </div>
@@ -3053,7 +3217,7 @@
         <!-- Accordion 1: Buzzer -->
         <div class="settings-accordion-item">
             <button type="button" class="settings-accordion-header" onclick="toggleSettingsAccordion('buzzer')">
-                <span>🔔 Buzzer Modus</span>
+                <span><span class="ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Buzzer Modus</span>
                 <span class="settings-accordion-arrow" id="arrow-buzzer">▶</span>
             </button>
             <div class="settings-panel hidden" id="settings-panel-buzzer">
@@ -3064,7 +3228,7 @@
         <!-- Accordion 2: Text -->
         <div class="settings-accordion-item">
             <button type="button" class="settings-accordion-header" onclick="toggleSettingsAccordion('text')">
-                <span>✍️ Text Modus</span>
+                <span><span class="ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>Text Modus</span>
                 <span class="settings-accordion-arrow" id="arrow-text">▶</span>
             </button>
             <div class="settings-panel hidden" id="settings-panel-text">
@@ -3075,7 +3239,7 @@
         <!-- Accordion 3: Kahoot -->
         <div class="settings-accordion-item">
             <button type="button" class="settings-accordion-header" onclick="toggleSettingsAccordion('quiz')">
-                <span>🔠 Kahoot Modus</span>
+                <span><span class="ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg></span>Kahoot Modus</span>
                 <span class="settings-accordion-arrow" id="arrow-quiz">▶</span>
             </button>
             <div class="settings-panel hidden" id="settings-panel-quiz">
@@ -3087,7 +3251,7 @@
         <!-- Accordion 4: Überleben -->
         <div class="settings-accordion-item">
             <button type="button" class="settings-accordion-header" onclick="toggleSettingsAccordion('survival')">
-                <span>❤️ Überleben Modus</span>
+                <span><span class="ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>Überleben Modus</span>
                 <span class="settings-accordion-arrow" id="arrow-survival">▶</span>
             </button>
             <div class="settings-panel hidden" id="settings-panel-survival">
@@ -3107,7 +3271,7 @@
         <!-- Accordion 5: Zeichnen -->
         <div class="settings-accordion-item">
             <button type="button" class="settings-accordion-header" onclick="toggleSettingsAccordion('draw')">
-                <span>🎨 Mal Modus</span>
+                <span><span class="ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg></span>Mal Modus</span>
                 <span class="settings-accordion-arrow" id="arrow-draw">▶</span>
             </button>
             <div class="settings-panel hidden" id="settings-panel-draw">
@@ -3126,7 +3290,7 @@
         <!-- Accordion 6: Lügen -->
         <div class="settings-accordion-item">
             <button type="button" class="settings-accordion-header" onclick="toggleSettingsAccordion('lie')">
-                <span>🤥 Lügen Modus</span>
+                <span><span class="ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>Lügen Modus</span>
                 <span class="settings-accordion-arrow" id="arrow-lie">▶</span>
             </button>
             <div class="settings-panel hidden" id="settings-panel-lie">
@@ -3174,7 +3338,7 @@
 
     <!-- Game Master View (Two-column layout: Stage on left, Scoreboard on right) -->
     <div id="master-view" class="hidden">
-        <button type="button" class="leave-corner-btn" onclick="leaveLobby()" title="Lobby verlassen">↩ Lobby</button>
+        <button type="button" class="leave-corner-btn" onclick="leaveLobby()" title="Lobby verlassen"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg></span><span>Lobby</span></button>
         <div id="master-stage">
             <!-- Master Game PIN Overlay -->
             <div id="master-pin-overlay" class="hidden" style="position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;">
@@ -3263,7 +3427,18 @@
 
     <!-- Player View -->
     <div id="player-view" class="hidden">
-        <button type="button" class="leave-corner-btn" onclick="leaveLobby()" title="Lobby verlassen">↩ Lobby</button>
+        <div id="player-top-bar">
+            <button type="button" class="leave-corner-btn" onclick="leaveLobby()" title="Lobby verlassen">
+                <span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg></span>
+                <span>Lobby</span>
+            </button>
+            <div id="player-identity-pill" class="player-identity-pill hidden">
+                <span id="player-identity-dot" class="player-identity-dot"></span>
+                <span id="player-identity-name"></span>
+                <span style="opacity:0.35;">·</span>
+                <span id="player-identity-mode" class="player-identity-mode">BUZZER</span>
+            </div>
+        </div>
 
         <div id="player-game-content" style="width: 100%; display: flex; flex-direction: column; align-items: center;">
             <div id="player-msg" class="status-text"></div>
@@ -3308,10 +3483,10 @@
                         </label>
                     </div>
                     <div class="tools-row">
-                        <button type="button" class="tool-btn active" id="brush-tool-btn" onclick="setTool('brush')">🖌 Stift</button>
-                        <button type="button" class="tool-btn" id="bucket-tool-btn" onclick="setTool('bucket')">🪣 Eimer</button>
-                        <button type="button" class="tool-btn" id="eraser-tool-btn" onclick="setTool('eraser')">🧹 Radierer</button>
-                        <button type="button" class="tool-btn" onclick="clearCanvas()" title="Leeren">🗑</button>
+                        <button type="button" class="tool-btn active" id="brush-tool-btn" onclick="setTool('brush')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg></span> Stift</button>
+                        <button type="button" class="tool-btn" id="bucket-tool-btn" onclick="setTool('bucket')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg></span> Eimer</button>
+                        <button type="button" class="tool-btn" id="eraser-tool-btn" onclick="setTool('eraser')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></span> Radierer</button>
+                        <button type="button" class="tool-btn" onclick="clearCanvas()" title="Leeren"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></span></button>
                     </div>
                     <div class="brush-size-row">
                         <div class="brush-size-group">
@@ -3387,7 +3562,7 @@
             
             <!-- Normal Phase: Showing own lives -->
             <div id="player-survival-status-box" style="display:flex; flex-direction:column; align-items:center; gap:14px; margin-top:16px;">
-                <div id="player-survival-hearts" class="player-survival-hearts-display">❤️❤️❤️</div>
+                <div id="player-survival-hearts" class="player-survival-hearts-display"></div>
             </div>
 
             <!-- Voting Phase -->
@@ -3399,8 +3574,9 @@
 
             <!-- Eliminated Phase -->
             <div id="player-survival-eliminated-box" class="hidden" style="display:flex; flex-direction:column; align-items:center; gap:12px; margin-top:20px;">
-                <div style="font-size:2rem; font-weight:900; color:#f87171; display:flex; align-items:center; gap:8px;">
-                    <span>💔</span> <span>AUSGESCHIEDEN</span>
+                <div style="font-size:2rem; font-weight:900; color:#f87171; display:flex; align-items:center; gap:10px;">
+                    <span class="ui-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="m12 13-1-1 2-2-3-3"/></svg></span>
+                    <span>AUSGESCHIEDEN</span>
                 </div>
             </div>
         </div>
@@ -3412,20 +3588,20 @@
         <div class="ctrl-top-bar">
             <div class="ctrl-mode-badge" id="ctrl-mode-badge" onclick="toggleModeFromCtrl()">BUZZER MODUS</div>
             <button type="button" class="ctrl-pin-pill" id="ctrl-pin-badge" onclick="toggleGamePin()" title="Game PIN auf Game Master ein-/ausblenden">
-                <span id="ctrl-pin-badge-icon">🔑</span>
+                <span id="ctrl-pin-badge-icon" class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span>
                 <span id="ctrl-pin-badge-text">PIN: ------</span>
             </button>
-            <button class="ctrl-icon-btn" onclick="toggleSettingsModal()" title="Einstellungen">⚙️</button>
+            <button class="ctrl-icon-btn" onclick="toggleSettingsModal()" title="Einstellungen"><span class="ui-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span></button>
         </div>
 
         <!-- 6-Way Mode Switcher on Controller (3 items per row) -->
         <div class="ctrl-mode-tabs">
-            <button type="button" class="ctrl-mode-tab active" data-mode="buzzer" onclick="setModeFromCtrl('buzzer')">🔔 BUZZER</button>
-            <button type="button" class="ctrl-mode-tab" data-mode="text" onclick="setModeFromCtrl('text')">✍️ TEXT</button>
-            <button type="button" class="ctrl-mode-tab" data-mode="quiz" onclick="setModeFromCtrl('quiz')">🔠 KAHOOT</button>
-            <button type="button" class="ctrl-mode-tab" data-mode="survival" onclick="setModeFromCtrl('survival')">❤️ ÜBERLEBEN</button>
-            <button type="button" class="ctrl-mode-tab" data-mode="draw" onclick="setModeFromCtrl('draw')">🎨 ZEICHNEN</button>
-            <button type="button" class="ctrl-mode-tab" data-mode="lie" onclick="setModeFromCtrl('lie')">🤥 LÜGEN</button>
+            <button type="button" class="ctrl-mode-tab active" data-mode="buzzer" onclick="setModeFromCtrl('buzzer')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>BUZZER</button>
+            <button type="button" class="ctrl-mode-tab" data-mode="text" onclick="setModeFromCtrl('text')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>TEXT</button>
+            <button type="button" class="ctrl-mode-tab" data-mode="quiz" onclick="setModeFromCtrl('quiz')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg></span>KAHOOT</button>
+            <button type="button" class="ctrl-mode-tab" data-mode="survival" onclick="setModeFromCtrl('survival')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>ÜBERLEBEN</button>
+            <button type="button" class="ctrl-mode-tab" data-mode="draw" onclick="setModeFromCtrl('draw')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg></span>ZEICHNEN</button>
+            <button type="button" class="ctrl-mode-tab" data-mode="lie" onclick="setModeFromCtrl('lie')"><span class="ui-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>LÜGEN</button>
         </div>
 
         <div class="ctrl-status-card" id="ctrl-status-card">
@@ -3450,11 +3626,11 @@
             <!-- Text Mode Buttons -->
             <div id="ctrl-text-actions" class="ctrl-actions-group hidden" style="grid-template-columns: 1fr; gap: 14px;">
                 <button class="ctrl-btn ctrl-btn-timer" id="ctrl-text-timer-btn" onclick="ctrlStartTextTimer()">
-                    <span class="ctrl-btn-icon">⏱</span>
+                    <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M12 2v3"/></svg></span>
                     <span class="ctrl-btn-text">TIMER STARTEN</span>
                 </button>
                 <button class="ctrl-btn ctrl-btn-wrong hidden" id="ctrl-text-stop-btn" onclick="ctrlEndTextEarly()">
-                    <span class="ctrl-btn-icon">⏱</span>
+                    <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M12 2v3"/></svg></span>
                     <span class="ctrl-btn-text">TIMER BEENDEN</span>
                 </button>
                 <button class="ctrl-btn ctrl-btn-reset hidden" id="ctrl-text-reset-btn" onclick="ctrlResetText()">
@@ -3470,21 +3646,21 @@
                         <input type="text" id="ctrl-draw-prompt-input" placeholder="Thema eingeben">
                     </div>
                     <button type="button" class="ctrl-btn ctrl-btn-timer" onclick="ctrlStartDrawRound()">
-                        <span class="ctrl-btn-icon">🎨</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg></span>
                         <span class="ctrl-btn-text">MAL-RUNDE STARTEN</span>
                     </button>
                 </div>
 
                 <div id="ctrl-draw-running-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-wrong" onclick="ctrlEndDrawEarly()">
-                        <span class="ctrl-btn-icon">⏱</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M12 2v3"/></svg></span>
                         <span class="ctrl-btn-text" id="ctrl-draw-stop-btn-text">ZEICHNEN BEENDEN</span>
                     </button>
                 </div>
 
                 <div id="ctrl-draw-voting-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-correct" onclick="ctrlRevealDrawResults()">
-                        <span class="ctrl-btn-icon">🏆</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span>
                         <span class="ctrl-btn-text" id="ctrl-draw-reveal-btn-text">ERGEBNISSE AUFDECKEN</span>
                     </button>
                 </div>
@@ -3504,21 +3680,21 @@
                         <input type="text" id="ctrl-lie-answer-input" placeholder="Korrekte Antwort eingeben" onkeydown="if(event.key==='Enter') ctrlStartLieRound()">
                     </div>
                     <button type="button" class="ctrl-btn ctrl-btn-timer" onclick="ctrlStartLieRound()">
-                        <span class="ctrl-btn-icon">🤥</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
                         <span class="ctrl-btn-text">LÜGEN-RUNDE STARTEN</span>
                     </button>
                 </div>
 
                 <div id="ctrl-lie-running-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-wrong" onclick="ctrlEndLieWritingEarly()">
-                        <span class="ctrl-btn-icon">⏱</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M12 2v3"/></svg></span>
                         <span class="ctrl-btn-text" id="ctrl-lie-stop-btn-text">ZEIT BEENDEN</span>
                     </button>
                 </div>
 
                 <div id="ctrl-lie-voting-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-correct" onclick="ctrlRevealLieResults()">
-                        <span class="ctrl-btn-icon">🏆</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span>
                         <span class="ctrl-btn-text" id="ctrl-lie-reveal-btn-text">ERGEBNISSE AUFDECKEN</span>
                     </button>
                 </div>
@@ -3535,14 +3711,14 @@
             <div id="ctrl-quiz-actions" class="ctrl-actions-group hidden" style="grid-template-columns: 1fr; gap: 12px;">
                 <div id="ctrl-quiz-idle-box" class="ctrl-draw-setup">
                     <button type="button" class="ctrl-btn ctrl-btn-timer" onclick="ctrlStartQuizRound()">
-                        <span class="ctrl-btn-icon">⏱</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M12 2v3"/></svg></span>
                         <span class="ctrl-btn-text">QUIZ-RUNDE STARTEN</span>
                     </button>
                 </div>
 
                 <div id="ctrl-quiz-running-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-wrong" onclick="ctrlEndQuizEarly()">
-                        <span class="ctrl-btn-icon">⏱</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M12 2v3"/></svg></span>
                         <span class="ctrl-btn-text">TIMER BEENDEN</span>
                     </button>
                 </div>
@@ -3585,7 +3761,7 @@
                 <!-- Timer Sub-Mode: Idle Box -->
                 <div id="ctrl-survival-idle-box" class="ctrl-draw-setup">
                     <button type="button" class="ctrl-btn ctrl-btn-timer" onclick="ctrlStartSurvivalRound()">
-                        <span class="ctrl-btn-icon">❤️</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>
                         <span class="ctrl-btn-text">ÜBERLEBEN STARTEN</span>
                     </button>
                 </div>
@@ -3593,7 +3769,7 @@
                 <!-- Timer Sub-Mode: Running Phase -->
                 <div id="ctrl-survival-running-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-wrong" onclick="ctrlEndSurvivalTimerEarly()">
-                        <span class="ctrl-btn-icon">⏱</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M12 2v3"/></svg></span>
                         <span class="ctrl-btn-text">TIMER BEENDEN</span>
                     </button>
                 </div>
@@ -3601,7 +3777,7 @@
                 <!-- Timer Sub-Mode: Voting Phase -->
                 <div id="ctrl-survival-voting-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-correct" onclick="ctrlRevealSurvivalVotes()">
-                        <span class="ctrl-btn-icon">🗳</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>
                         <span class="ctrl-btn-text" id="ctrl-survival-reveal-btn-text">VOTING AUFDECKEN</span>
                     </button>
                 </div>
@@ -3609,7 +3785,7 @@
                 <!-- Timer Sub-Mode: Reveal Phase -->
                 <div id="ctrl-survival-reveal-box" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
                     <button type="button" class="ctrl-btn ctrl-btn-timer" id="ctrl-survival-next-round-btn" onclick="ctrlStartSurvivalRound()">
-                        <span class="ctrl-btn-icon">❤️</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>
                         <span class="ctrl-btn-text">NÄCHSTE RUNDE</span>
                     </button>
                     <button type="button" class="ctrl-btn ctrl-btn-reset" onclick="ctrlResetSurvivalGame()">
@@ -3623,7 +3799,7 @@
                     <div style="font-size:0.9rem; font-weight:800; color:#cbd5e1; text-align:center;">WÄHLE EINEN SPIELER:</div>
                     <div id="ctrl-survival-manual-players" class="ctrl-survival-select-grid"></div>
                     <button type="button" id="ctrl-survival-manual-confirm-btn" class="ctrl-btn ctrl-btn-wrong" style="opacity:0.5; pointer-events:none;" onclick="ctrlConfirmManualDeductLife()">
-                        <span class="ctrl-btn-icon">💔</span>
+                        <span class="ctrl-btn-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="m12 13-1-1 2-2-3-3"/></svg></span>
                         <span class="ctrl-btn-text" id="ctrl-survival-confirm-label">1 LEBEN ABZIEHEN</span>
                     </button>
                     <button type="button" class="ctrl-btn ctrl-btn-reset" style="margin-top:4px;" onclick="ctrlResetSurvivalGame()">
@@ -5390,7 +5566,63 @@
         let isGamePinActive = true;
         let pendingAutoReconnect = false;
         let connectionBannerHideTimer = null;
+        let appToastHideTimer = null;
         let latestPinRoomStatus = null;
+
+        function showAppToast(message, type = 'error') {
+            const toast = document.getElementById('app-toast');
+            if (!toast) return;
+            clearTimeout(appToastHideTimer);
+            toast.classList.remove('toast-error', 'toast-success', 'visible', 'hidden');
+            if (type === 'error') toast.classList.add('toast-error');
+            else if (type === 'success') toast.classList.add('toast-success');
+            const dotColor = type === 'success' ? '#4ade80' : type === 'error' ? '#f43f5e' : '#38bdf8';
+            toast.innerHTML = `<span style="width:8px; height:8px; border-radius:50%; background:${dotColor}; box-shadow:0 0 10px ${dotColor}; flex-shrink:0;"></span><span>${message}</span>`;
+            requestAnimationFrame(() => toast.classList.add('visible'));
+            appToastHideTimer = setTimeout(() => {
+                toast.classList.remove('visible');
+                setTimeout(() => toast.classList.add('hidden'), 240);
+            }, 3800);
+        }
+
+        function shakeInput(el) {
+            if (!el) return;
+            el.classList.remove('input-shake');
+            void el.offsetWidth;
+            el.classList.add('input-shake');
+            setTimeout(() => el.classList.remove('input-shake'), 400);
+        }
+
+        function renderHeartsHtml(activeCount, totalCount = activeCount, size = 20) {
+            const safeActive = Math.max(0, activeCount || 0);
+            const safeTotal = Math.max(safeActive, totalCount || 0);
+            const heartSvg = (filled) => `<svg class="survival-heart-svg${filled ? '' : ' empty'}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? '#ef4444' : 'none'}" stroke="${filled ? '#ef4444' : '#94a3b8'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`;
+            let html = '<span class="survival-hearts-row">';
+            for (let i = 0; i < safeActive; i++) html += heartSvg(true);
+            for (let i = safeActive; i < safeTotal; i++) html += heartSvg(false);
+            html += '</span>';
+            return html;
+        }
+
+        function updatePlayerIdentityPill() {
+            const pill = document.getElementById('player-identity-pill');
+            const dot = document.getElementById('player-identity-dot');
+            const nameEl = document.getElementById('player-identity-name');
+            const modeEl = document.getElementById('player-identity-mode');
+            if (!pill) return;
+            if (myRole === 'player' && inGame) {
+                pill.classList.remove('hidden');
+                if (dot) {
+                    dot.style.background = myColor || '#38bdf8';
+                    dot.style.color = myColor || '#38bdf8';
+                }
+                if (nameEl) nameEl.innerText = myName || 'SPIELER';
+                const modeNames = { buzzer: 'BUZZER', text: 'TEXT', quiz: 'KAHOOT', survival: 'ÜBERLEBEN', draw: 'ZEICHNEN', lie: 'LÜGEN' };
+                if (modeEl) modeEl.innerText = modeNames[currentMode] || currentMode.toUpperCase();
+            } else {
+                pill.classList.add('hidden');
+            }
+        }
 
         /* Canvas & Drawing State */
         let paintCanvas = null, paintCtx = null, canvasInitialized = false;
@@ -5686,13 +5918,13 @@
 
         socket.on('disconnect', () => {
             if (inGame) {
-                showConnectionBanner('⚡ Verbindung unterbrochen – verbinde neu...', false);
+                showConnectionBanner('Verbindung unterbrochen – verbinde neu...', false);
             }
         });
 
         socket.on('connect_error', () => {
             if (inGame) {
-                showConnectionBanner('⚡ Keine Serververbindung – versuche erneut...', false);
+                showConnectionBanner('Keine Serververbindung – versuche erneut...', false);
             }
         });
 
@@ -5709,7 +5941,7 @@
                 clearAllSavedSessionState();
                 hideConnectionBanner();
             } else {
-                alert(data.message);
+                showAppToast(data.message, 'error');
             }
             inGame = false;
             currentGroupId = '';
@@ -6008,12 +6240,13 @@
             }
 
             if (wasInGame && !pendingAutoReconnect) {
-                showConnectionBanner('✓ Wieder verbunden!', true);
+                showConnectionBanner('Wieder verbunden', true);
             } else {
                 hideConnectionBanner();
             }
             pendingAutoReconnect = false;
             saveSessionState();
+            updatePlayerIdentityPill();
 
             applySettingsToDom(state);
 
@@ -6041,6 +6274,7 @@
             if (groupId && !currentGroupId) currentGroupId = groupId;
             isGamePinActive = !!show;
             updateGamePinDisplay();
+            updatePlayerIdentityPill();
         });
 
         function join() {
@@ -6049,12 +6283,14 @@
 
             if (myRole === 'player') {
                 if (rawPin.length !== 6) {
-                    alert('Bitte gib den 6-stelligen Game PIN der Lobby ein!');
+                    showAppToast('Bitte gib den 6-stelligen Game PIN der Lobby ein.', 'error');
+                    shakeInput(pinInput);
                     if (pinInput) pinInput.focus();
                     return;
                 }
             } else if (rawPin.length > 0 && rawPin.length !== 6) {
-                alert('Der Game PIN muss genau 6 Ziffern lang sein (oder leer lassen für eine neue Lobby)!');
+                showAppToast('Der Game PIN muss 6 Ziffern lang sein (oder leer für neu).', 'error');
+                shakeInput(pinInput);
                 if (pinInput) pinInput.focus();
                 return;
             }
@@ -6217,7 +6453,9 @@
             const input = document.getElementById('ctrl-lie-answer-input');
             const answer = input ? input.value.trim() : '';
             if (!answer) {
-                alert("Bitte gib zuerst die korrekte Antwort ein!");
+                showAppToast('Bitte gib zuerst die korrekte Antwort ein.', 'error');
+                shakeInput(input);
+                if (input) input.focus();
                 return;
             }
             const duration = currentLieTimeLimit || 45;
@@ -6911,7 +7149,8 @@
         function submitMyVotes() {
             if (hasSubmittedVotes) return;
             if (!currentVoteFirst && !currentVoteSecond && !currentVoteThird) {
-                return alert("Bitte vergib mindestens eine Stimme!");
+                showAppToast('Bitte vergib mindestens eine Stimme.', 'error');
+                return;
             }
             hasSubmittedVotes = true;
             socket.emit('submitVote', { firstId: currentVoteFirst, secondId: currentVoteSecond, thirdId: currentVoteThird });
@@ -6959,7 +7198,8 @@
         function submitMyLieVote() {
             if (hasSubmittedLieVote) return;
             if (!selectedLieVoteId) {
-                return alert("Bitte wähle eine Antwort aus!");
+                showAppToast('Bitte wähle eine Antwort aus.', 'error');
+                return;
             }
             hasSubmittedLieVote = true;
             socket.emit('submitLieVote', { answerId: selectedLieVoteId });
@@ -7338,6 +7578,7 @@
                 }
             }
             updateGamePinDisplay();
+            updatePlayerIdentityPill();
         }
 
         socket.on('modeChanged', (mode) => {
@@ -7471,9 +7712,9 @@
                             <div class="gallery-meta">
                                 <div class="gallery-title">Werk #${d.number}</div>
                                 <div class="gallery-badge-row" style="visibility:hidden; height:20px;">
-                                    <span>🥇 1. Platz</span>
+                                    <span>1. Platz</span>
                                 </div>
-                                <div class="gallery-votes-pill" style="visibility:hidden; height:18px;">🥇 x0</div>
+                                <div class="gallery-votes-pill" style="visibility:hidden; height:18px;">1. ×0</div>
                             </div>
                         `;
                         gallery.appendChild(card);
@@ -7525,12 +7766,12 @@
                             `;
                         } else {
                             let buttonsHtml = '';
-                            buttonsHtml += `<button type="button" class="vote-choice-btn" data-id="${d.id}" data-rank="1" onclick="selectVote('${d.id}', 1)">🥇 Platz 1</button>`;
+                            buttonsHtml += `<button type="button" class="vote-choice-btn" data-id="${d.id}" data-rank="1" onclick="selectVote('${d.id}', 1)">1. Platz</button>`;
                             if (currentVoteRanks >= 2) {
-                                buttonsHtml += `<button type="button" class="vote-choice-btn" data-id="${d.id}" data-rank="2" onclick="selectVote('${d.id}', 2)">🥈 Platz 2</button>`;
+                                buttonsHtml += `<button type="button" class="vote-choice-btn" data-id="${d.id}" data-rank="2" onclick="selectVote('${d.id}', 2)">2. Platz</button>`;
                             }
                             if (currentVoteRanks >= 3) {
-                                buttonsHtml += `<button type="button" class="vote-choice-btn" data-id="${d.id}" data-rank="3" onclick="selectVote('${d.id}', 3)">🥉 Platz 3</button>`;
+                                buttonsHtml += `<button type="button" class="vote-choice-btn" data-id="${d.id}" data-rank="3" onclick="selectVote('${d.id}', 3)">3. Platz</button>`;
                             }
 
                             card.innerHTML = `
@@ -7584,9 +7825,9 @@
                     card.className = "gallery-card" + (rank === 1 ? " winner-rank-1" : rank === 2 ? " winner-rank-2" : rank === 3 ? " winner-rank-3" : "");
                     
                     let rankBadge = "";
-                    if (rank === 1) rankBadge = `<span style="color:var(--gold); font-weight:900;">🥇 1. Platz</span>`;
-                    else if (rank === 2) rankBadge = `<span style="color:var(--silver); font-weight:900;">🥈 2. Platz</span>`;
-                    else if (rank === 3) rankBadge = `<span style="color:var(--bronze); font-weight:900;">🥉 3. Platz</span>`;
+                    if (rank === 1) rankBadge = `<span style="color:var(--gold); font-weight:900;">1. Platz</span>`;
+                    else if (rank === 2) rankBadge = `<span style="color:var(--silver); font-weight:900;">2. Platz</span>`;
+                    else if (rank === 3) rankBadge = `<span style="color:var(--bronze); font-weight:900;">3. Platz</span>`;
                     else rankBadge = `<span style="color:#94a3b8; font-weight:700;">${rank}. Platz</span>`;
 
                     let scoreBadge = "";
@@ -7594,9 +7835,9 @@
                         scoreBadge = `<span style="color:#ffffff; font-weight:800; background:rgba(255,255,255,0.1); padding:2px 8px; border-radius:10px; font-size:0.8rem;">+${d.totalScore} Punkte</span>`;
                     }
 
-                    let votePills = `🥇 x${d.votesFirst}`;
-                    if (currentVoteRanks >= 2) votePills += ` 🥈 x${d.votesSecond}`;
-                    if (currentVoteRanks >= 3) votePills += ` 🥉 x${d.votesThird || 0}`;
+                    let votePills = `1. ×${d.votesFirst}`;
+                    if (currentVoteRanks >= 2) votePills += ` · 2. ×${d.votesSecond}`;
+                    if (currentVoteRanks >= 3) votePills += ` · 3. ×${d.votesThird || 0}`;
 
                     card.innerHTML = `
                         <div class="gallery-img-frame">
@@ -8425,7 +8666,7 @@
                     const rankNum = p.elimRecord ? p.elimRecord.rank : p.rank;
                     rightHtml = `<span class="master-survival-rank-badge">${rankNum}. Platz</span>`;
                 } else {
-                    rightHtml = `<div class="master-survival-hearts">${'❤️'.repeat(p.pLives)}<span style="opacity:0.25;">${'🖤'.repeat(Math.max(0, currentSurvivalStartLives - p.pLives))}</span></div>`;
+                    rightHtml = `<div class="master-survival-hearts">${renderHeartsHtml(p.pLives, currentSurvivalStartLives, 22)}</div>`;
                 }
 
                 card.innerHTML = `
@@ -8553,7 +8794,7 @@
                 btn.className = 'ctrl-survival-player-btn' + (isSelected ? ' active' : '') + (isElim ? ' eliminated' : '');
                 btn.onclick = () => ctrlSelectManualSurvivalPlayer(p.id);
 
-                const heartsDisplay = isElim ? '💔 OUT' : '❤️'.repeat(lives);
+                const heartsDisplay = isElim ? '<span style="color:#f87171; font-weight:900; font-size:0.85rem; letter-spacing:1px;">AUSGESCHIEDEN</span>' : renderHeartsHtml(lives, lives, 16);
 
                 btn.innerHTML = `
                     <span style="font-weight:900; font-size:1.05rem; color:${p.color || '#fff'}">${p.name}</span>
@@ -8620,7 +8861,7 @@
                 if (elimBox) elimBox.classList.add('hidden');
                 if (statusBox) statusBox.classList.remove('hidden');
                 if (heartsEl) {
-                    heartsEl.innerHTML = '❤️'.repeat(myLives) + '<span style="opacity:0.25;">' + '🖤'.repeat(Math.max(0, currentSurvivalStartLives - myLives)) + '</span>';
+                    heartsEl.innerHTML = renderHeartsHtml(myLives, currentSurvivalStartLives, 44);
                 }
                 if (labelEl) {
                     labelEl.innerText = "";
@@ -8792,7 +9033,7 @@
                                 card.onclick = () => selectSurvivalVote(p.id);
                                 card.innerHTML = `
                                     <span style="font-weight:800; font-size:1.15rem; color:${p.color || '#fff'}">${p.name}</span>
-                                    <span style="font-size:1.1rem;">${'❤️'.repeat(pLives)}</span>
+                                    ${renderHeartsHtml(pLives, pLives, 16)}
                                 `;
                                 votingList.appendChild(card);
                             }
@@ -8854,7 +9095,7 @@
                 if (banner) {
                     banner.classList.remove('hidden');
                     if (losers.includes(myPlayerId)) {
-                        banner.innerText = "💔 Du verlierst ein Leben!";
+                        banner.innerText = "Du verlierst ein Leben!";
                     } else {
                         banner.innerText = "Du verlierst kein Leben!";
                     }
@@ -8881,7 +9122,7 @@
                 if (banner && currentSurvivalType === 'timer') {
                     banner.classList.remove('hidden');
                     if (targetPlayerId === myPlayerId) {
-                        banner.innerText = "💔 Du verlierst ein Leben!";
+                        banner.innerText = "Du verlierst ein Leben!";
                     } else {
                         banner.innerText = "Du verlierst kein Leben!";
                     }
@@ -8916,7 +9157,7 @@
                 const banner = document.getElementById('player-survival-prompt-banner');
                 if (banner && myPlacement) {
                     if (myPlacement.rank === 1) {
-                        banner.innerText = "👑 GLÜCKWUNSCH! DU HAST GEWONNEN!";
+                        banner.innerText = "GLÜCKWUNSCH! DU HAST GEWONNEN!";
                     } else {
                         banner.innerText = `Spiel beendet! Du belegst Platz ${myPlacement.rank}.`;
                     }
