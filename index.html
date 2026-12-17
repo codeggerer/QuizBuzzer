@@ -26,6 +26,10 @@
             -webkit-tap-highlight-color: transparent;
         }
 
+        html, body, button, input, select, textarea {
+            font-family: var(--main-font);
+        }
+
         body { 
             font-family: var(--main-font); 
             background: var(--bg-color); 
@@ -213,9 +217,62 @@
         }
 
         input[type="color"] {
-            padding: 4px 8px;
+            padding: 0;
             cursor: pointer;
             height: 48px;
+        }
+
+        #player-options {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 8px 0;
+        }
+
+        #player-options.hidden {
+            display: none !important;
+        }
+
+        #user-name {
+            flex: 1;
+            margin: 0;
+            height: 48px;
+            padding: 12px 16px;
+            font-size: 1rem;
+        }
+
+        #user-color {
+            width: 48px;
+            min-width: 48px;
+            height: 48px;
+            padding: 0;
+            margin: 0;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.24);
+            background: transparent;
+            cursor: pointer;
+            overflow: hidden;
+            flex-shrink: 0;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+        }
+
+        #user-color:hover {
+            transform: scale(1.05);
+            border-color: rgba(255, 255, 255, 0.45);
+        }
+
+        #user-color::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+
+        #user-color::-webkit-color-swatch {
+            border: none;
+            border-radius: 50%;
+        }
+
+        #user-color::-moz-color-swatch {
+            border: none;
+            border-radius: 50%;
         }
         
         .join-btn { 
@@ -367,19 +424,31 @@
             background: rgba(22, 163, 74, 0.92);
         }
 
-        /* 6-Digit PIN Setup Styling */
+        /* Game PIN Setup Styling */
+        #pin-options {
+            margin: 8px 0;
+        }
+
         #room-pin {
-            text-align: center;
-            font-size: 1.35rem;
-            font-weight: 900;
-            letter-spacing: 0.28em;
+            height: 48px;
+            padding: 12px 16px;
+            margin: 0;
+            text-align: left;
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: 0.14em;
             font-variant-numeric: tabular-nums;
         }
 
+        #room-pin:placeholder-shown {
+            letter-spacing: normal;
+            font-weight: 400;
+        }
+
         #room-pin::placeholder {
-            font-size: 0.9rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
+            font-size: 1rem;
+            font-weight: 400;
+            letter-spacing: normal;
         }
 
         #pin-status-hint {
@@ -3091,7 +3160,7 @@
         </div>
 
         <div id="pin-options">
-            <input type="text" id="room-pin" inputmode="numeric" maxlength="6" placeholder="GAME PIN (6-STELLIG)" oninput="onPinInputChange()" onkeydown="if(event.key==='Enter') join()">
+            <input type="text" id="room-pin" inputmode="numeric" maxlength="6" placeholder="GAME PIN" oninput="onPinInputChange()" onkeydown="if(event.key==='Enter') join()">
             <div id="pin-status-hint" class="hidden"></div>
         </div>
 
@@ -3099,7 +3168,7 @@
             <input type="text" id="user-name" placeholder="DEIN NAME" onkeydown="if(event.key==='Enter') join()">
             <input type="color" id="user-color" value="#e63946" title="Wähle deine Farbe">
         </div>
-        <button id="join-submit-btn" class="join-btn" onclick="join()">BEITRETEN</button>
+        <button id="join-submit-btn" class="join-btn" onclick="join()">LOBBY BEITRETEN</button>
         <div id="role-indicator" class="hidden"></div>
     </div>
 
@@ -3110,11 +3179,9 @@
             <!-- Master Game PIN Overlay -->
             <div id="master-pin-overlay" class="hidden" style="position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;">
                 <div style="background: rgba(14, 16, 26, 0.88); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 32px; padding: 44px 54px; text-align: center; box-shadow: 0 25px 70px rgba(0, 0, 0, 0.7), 0 0 50px rgba(0, 110, 255, 0.12); max-width: 660px; width: 90%;">
-                    <div style="font-size: 2.1rem; font-weight: 900; letter-spacing: 2px; color: #ffffff; margin-bottom: 8px;">SPIEL BEITRETEN</div>
-                    <div style="font-size: 1.1rem; color: #94a3b8; font-weight: 600; margin-bottom: 14px;">Gib diesen 6-stelligen Game PIN ein</div>
+                    <div style="font-size: 2.1rem; font-weight: 900; letter-spacing: 2px; color: #ffffff; margin-bottom: 12px;">SPIEL BEITRETEN</div>
                     <div id="master-pin-code-text" class="master-pin-code">------</div>
-                    <div id="master-pin-host-text" style="font-size: 1.15rem; font-weight: 700; color: #94a3b8; letter-spacing: 0.5px; word-break: break-all;"></div>
-                    <button type="button" id="master-pin-hide-btn" class="join-btn hidden" style="margin-top: 24px; max-width: 260px; padding: 11px 18px; font-size: 0.85rem;" onclick="toggleGamePin()">PIN AUSBLENDEN</button>
+                    <button type="button" id="master-pin-hide-btn" class="join-btn hidden" style="margin-top: 16px; max-width: 260px; padding: 11px 18px; font-size: 0.85rem;" onclick="toggleGamePin()">PIN AUSBLENDEN</button>
                 </div>
             </div>
 
@@ -5406,7 +5473,7 @@
             if (!btn || !pinInput) return;
             const pin = pinInput.value.replace(/\D/g, '');
             if (myRole === 'player') {
-                pinInput.placeholder = 'GAME PIN (6-STELLIG)';
+                pinInput.placeholder = 'GAME PIN';
                 btn.innerText = 'LOBBY BEITRETEN';
             } else {
                 pinInput.placeholder = 'GAME PIN (ODER LEER FÜR NEU)';
@@ -5535,7 +5602,7 @@
                         myClientId = sess.clientId || myClientId;
                         myPlayerId = myClientId;
                         currentGroupId = sess.groupId;
-                        myRole = sess.role;
+                        setRole(sess.role);
                         myName = sess.name || 'ANONYM';
                         myColor = sess.color || '#0070f3';
                         setJoinButtonBusy(true);
@@ -5637,6 +5704,7 @@
             document.getElementById('master-view').classList.add('hidden');
             document.getElementById('controller-view').classList.add('hidden');
             document.getElementById('settings-menu').classList.add('hidden');
+            setRole(myRole || 'player');
             updateSetupJoinButton();
         });
 
@@ -6065,8 +6133,6 @@
                     if (masterStageContent) masterStageContent.classList.add('hidden');
                     const pinCodeEl = document.getElementById('master-pin-code-text');
                     if (pinCodeEl) pinCodeEl.innerText = formattedPin;
-                    const hostEl = document.getElementById('master-pin-host-text');
-                    if (hostEl) hostEl.innerText = window.location.host;
                     if (masterHideBtn) masterHideBtn.classList.toggle('hidden', hasActiveController);
                 } else {
                     masterPinOverlay.classList.add('hidden');
