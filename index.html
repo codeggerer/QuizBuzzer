@@ -3600,7 +3600,7 @@
         </div>
     </div>
 
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" onerror="window.__peerJsLoadFailed=true"></script>
     <script>
         /* Ambient Animated Luminous Waves across the entire canvas (edges & corners) */
         (function() {
@@ -3716,13 +3716,1566 @@
             render();
         })();
 
-        /* Game & Socket.io Logic */
-        const socket = io({
-            reconnection: true,
-            reconnectionAttempts: Infinity,
-            reconnectionDelay: 800,
-            reconnectionDelayMax: 4000
-        });
+        /* Peer-to-Peer Host Engine & Socket Bridge (PeerJS / WebRTC — runs 100% in browser for GitHub Pages) */
+        const PEER_PREFIX = 'qb-v1-';
+        const PEER_CONFIG = {
+            debug: 0,
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' },
+                    { urls: 'stun:stun.cloudflare.com:3478' }
+                ]
+            }
+        };
+
+        function ensurePeerJsLoaded() {
+            if (typeof window.Peer !== 'undefined') return Promise.resolve();
+            return new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+                s.onload = () => (typeof window.Peer !== 'undefined' ? resolve() : reject(new Error('PeerJS unavailable')));
+                s.onerror = () => reject(new Error('PeerJS CDN failed'));
+                document.head.appendChild(s);
+            });
+        }
+
+        function generateRandomPin() {
+            return String(Math.floor(100000 + Math.random() * 900000));
+        }
+
+        class LobbyHostEngine {
+            constructor(pin, restoredState = null) {
+                this.pin = pin;
+                this.endpoints = new Map(); // endpointId -> { id, send, clientId, userRole, userName, userColor, lastSeen, isLocal, conn }
+                this.timerTimeout = null;
+                this.pingInterval = null;
+                this.group = restoredState ? this.hydrateState(restoredState) : this.createInitialState();
+                this.startHeartbeat();
+            }
+
+            createInitialState() {
+                return {
+                    mode: 'buzzer',
+                    locked: false,
+                    bannedUsers: [],
+                    lastWinner: null,
+                    lastWinnerColor: null,
+                    masterClientId: null,
+                    masterConnected: false,
+                    controllerClientId: null,
+                    controllerConnected: false,
+                    players: [],
+                    timeLimit: 0,
+                    textTimeLimit: 10,
+                    textPhase: 'idle',
+                    timerEndsAt: null,
+                    scoreMode: 'standard',
+                    pointsPerWin: 1,
+                    minusPointsActive: false,
+                    minusPointsValue: 1,
+                    allowNegativeScore: false,
+                    drawTimeLimit: 60,
+                    drawVoteRanks: 2,
+                    drawPhase: 'idle',
+                    drawPrompt: '',
+                    drawings: [],
+                    drawVotes: {},
+                    drawResults: null,
+                    lieTimeLimit: 45,
+                    liePhase: 'idle',
+                    lieCorrectAnswer: '',
+                    lieAnswers: [],
+                    lieVotes: {},
+                    lieResults: null,
+                    quizTimeLimit: 15,
+                    quizSpeedPoints: 5,
+                    quizPhase: 'idle',
+                    quizQuestion: '',
+                    quizAnswers: {},
+                    quizCorrectChoice: null,
+                    survivalTimeLimit: 180,
+                    survivalType: 'timer',
+                    survivalStartLives: 3,
+                    survivalWinPoints: 5,
+                    survivalPhase: 'idle',
+                    survivalLives: {},
+                    survivalEliminated: [],
+                    survivalVotes: {},
+                    survivalResults: null,
+                    showGamePin: true
+                };
+            }
+
+            hydrateState(saved) {
+                const base = this.createInitialState();
+                const merged = Object.assign(base, saved);
+                merged.masterConnected = false;
+                merged.controllerConnected = false;
+                merged.players = (merged.players || []).map(p => ({ ...p, connected: false }));
+                return merged;
+            }
+
+            persistState() {
+                try {
+                    const copy = { ...this.group };
+                    localStorage.setItem('qb_p2p_host_' + this.pin, JSON.stringify(copy));
+                } catch (e) {
+                    try {
+                        const slim = { ...this.group, drawings: [], drawResults: null };
+                        localStorage.setItem('qb_p2p_host_' + this.pin, JSON.stringify(slim));
+                    } catch (e2) {}
+                }
+            }
+
+            destroy() {
+                clearTimeout(this.timerTimeout);
+                clearInterval(this.pingInterval);
+                this.endpoints.forEach(ep => {
+                    if (ep.conn && ep.conn.open) {
+                        try { ep.conn.close(); } catch (e) {}
+                    }
+                });
+                this.endpoints.clear();
+                try { localStorage.removeItem('qb_p2p_host_' + this.pin); } catch (e) {}
+            }
+
+            startHeartbeat() {
+                clearInterval(this.pingInterval);
+                this.pingInterval = setInterval(() => {
+                    const now = Date.now();
+                    this.endpoints.forEach((ep, epId) => {
+                        if (ep.isLocal) return;
+                        if (now - ep.lastSeen > 11000 || !ep.conn || !ep.conn.open) {
+                            this.handleEndpointDisconnect(epId);
+                        } else {
+                            try { ep.conn.send({ event: '__ping' }); } catch (e) {}
+                        }
+                    });
+                }, 3000);
+            }
+
+            attachLocalEndpoint(sendFn) {
+                const ep = {
+                    id: '__local_host__',
+                    isLocal: true,
+                    conn: null,
+                    send: sendFn,
+                    clientId: null,
+                    userRole: null,
+                    userName: null,
+                    userColor: null,
+                    lastSeen: Date.now()
+                };
+                this.endpoints.set(ep.id, ep);
+                return ep;
+            }
+
+            attachRemoteConn(conn) {
+                const epId = 'ep_' + Math.random().toString(36).slice(2, 10);
+                const ep = {
+                    id: epId,
+                    isLocal: false,
+                    conn,
+                    send: (event, data) => {
+                        if (conn.open) {
+                            try { conn.send({ event, data }); } catch (e) {}
+                        }
+                    },
+                    clientId: null,
+                    userRole: null,
+                    userName: null,
+                    userColor: null,
+                    lastSeen: Date.now()
+                };
+                this.endpoints.set(epId, ep);
+
+                conn.on('data', (msg) => {
+                    ep.lastSeen = Date.now();
+                    if (!msg || typeof msg !== 'object') return;
+                    if (msg.event === '__pong') return;
+                    if (msg.event === '__ping') {
+                        ep.send('__pong');
+                        return;
+                    }
+                    this.handleEvent(ep, msg.event, msg.data);
+                });
+
+                conn.on('close', () => this.handleEndpointDisconnect(epId));
+                conn.on('error', () => this.handleEndpointDisconnect(epId));
+            }
+
+            emitToRoom(event, data) {
+                this.endpoints.forEach(ep => ep.send(event, data));
+            }
+
+            getConnectedPlayers() {
+                return this.group.players.filter(p => p.connected !== false);
+            }
+
+            getRemainingSeconds() {
+                if (!this.group.timerEndsAt) return 0;
+                return Math.max(0, Math.ceil((this.group.timerEndsAt - Date.now()) / 1000));
+            }
+
+            buildQuizResults(includePoints = false) {
+                const g = this.group;
+                const speedPoints = parseInt(g.quizSpeedPoints) || 5;
+                const results = { red: [], blue: [], yellow: [], green: [] };
+                const sortedAnswers = Object.values(g.quizAnswers || {}).sort((a, b) => a.time - b.time);
+                sortedAnswers.forEach((ans, index) => {
+                    if (results[ans.choice]) {
+                        results[ans.choice].push({
+                            playerId: ans.playerId,
+                            playerName: ans.playerName,
+                            playerColor: ans.playerColor,
+                            time: ans.time,
+                            order: index + 1,
+                            earnedPoints: 0
+                        });
+                    }
+                });
+                if (includePoints && g.quizCorrectChoice && g.scoreMode === 'standard') {
+                    const correctList = results[g.quizCorrectChoice] || [];
+                    correctList.forEach((item, index) => {
+                        item.earnedPoints = Math.max(1, speedPoints - index);
+                    });
+                }
+                return results;
+            }
+
+            buildSyncState(role, clientId) {
+                const g = this.group;
+                const player = role === 'player' ? g.players.find(p => p.id === clientId) : null;
+                const remainingSec = this.getRemainingSeconds();
+                const activeSurvivalPlayers = g.players.filter(p => (g.survivalLives[p.id] || 0) > 0);
+
+                return {
+                    groupId: this.pin,
+                    myPlayerId: clientId,
+                    mode: g.mode,
+                    locked: g.locked,
+                    lastWinner: g.lastWinner,
+                    lastWinnerColor: g.lastWinnerColor,
+                    bannedUsers: g.bannedUsers || [],
+                    buzzerRemainingSec: (g.mode === 'buzzer' && g.locked && g.timeLimit > 0) ? remainingSec : 0,
+
+                    timeLimit: g.timeLimit,
+                    timeLimitActive: g.timeLimit > 0,
+                    textTimeLimit: g.textTimeLimit || 10,
+                    textPhase: g.textPhase || 'idle',
+                    textRemainingSec: (g.mode === 'text' && g.textPhase === 'running') ? remainingSec : 0,
+                    myCurrentText: player ? (player.currentText || '') : '',
+
+                    scoreMode: g.scoreMode,
+                    pointsPerWin: g.pointsPerWin,
+                    minusPointsActive: g.minusPointsActive,
+                    minusPointsValue: g.minusPointsValue,
+                    allowNegativeScore: g.allowNegativeScore,
+
+                    drawPhase: g.drawPhase,
+                    drawPrompt: g.drawPrompt,
+                    drawTimeLimit: g.drawTimeLimit || 60,
+                    drawVoteRanks: g.drawVoteRanks || 2,
+                    drawRemainingSec: (g.mode === 'draw' && g.drawPhase === 'drawing') ? remainingSec : 0,
+                    drawSubmittedCount: g.drawings.length,
+                    drawTotalPlayers: this.getConnectedPlayers().length || g.players.length,
+                    drawHasSubmitted: player ? g.drawings.some(d => d.playerId === player.id) : false,
+                    drawHasVoted: player ? !!g.drawVotes[player.id] : false,
+                    drawings: (g.mode === 'draw' && g.drawPhase === 'voting')
+                        ? g.drawings.map(d => ({ id: d.id, number: d.number, dataUrl: d.dataUrl, artistId: d.playerId }))
+                        : [],
+                    drawVoteCount: Object.keys(g.drawVotes || {}).length,
+                    drawResults: (g.mode === 'draw' && g.drawPhase === 'reveal') ? g.drawResults : null,
+
+                    liePhase: g.liePhase || 'idle',
+                    lieTimeLimit: g.lieTimeLimit || 45,
+                    lieRemainingSec: (g.mode === 'lie' && g.liePhase === 'writing') ? remainingSec : 0,
+                    lieHasSubmitted: player ? ((player.currentLie || '').trim().length > 0) : false,
+                    lieMyText: player ? (player.currentLie || '') : '',
+                    lieSubmittedCount: g.players.filter(p => (p.currentLie || '').trim().length > 0).length,
+                    lieAnswers: (g.mode === 'lie' && g.liePhase === 'voting')
+                        ? g.lieAnswers.map(a => ({ id: a.id, text: a.text, authorId: a.playerId }))
+                        : [],
+                    lieHasVoted: player ? !!g.lieVotes[player.id] : false,
+                    lieVoteCount: Object.keys(g.lieVotes || {}).length,
+                    lieResults: (g.mode === 'lie' && g.liePhase === 'reveal') ? g.lieResults : null,
+                    lieCorrectAnswer: (g.mode === 'lie' && (g.liePhase === 'reveal' || role === 'controller')) ? g.lieCorrectAnswer : '',
+
+                    quizPhase: g.quizPhase || 'idle',
+                    quizQuestion: g.quizQuestion || '',
+                    quizTimeLimit: g.quizTimeLimit || 15,
+                    quizSpeedPoints: g.quizSpeedPoints || 5,
+                    quizRemainingSec: (g.mode === 'quiz' && g.quizPhase === 'running') ? remainingSec : 0,
+                    myQuizChoice: (player && g.quizAnswers[player.id]) ? g.quizAnswers[player.id].choice : null,
+                    quizSubmittedCount: Object.keys(g.quizAnswers || {}).length,
+                    quizResults: (g.mode === 'quiz' && (g.quizPhase === 'ended' || g.quizPhase === 'revealed'))
+                        ? this.buildQuizResults(g.quizPhase === 'revealed')
+                        : null,
+                    quizCorrectChoice: (g.mode === 'quiz' && g.quizPhase === 'revealed') ? g.quizCorrectChoice : null,
+
+                    survivalPhase: g.survivalPhase || 'idle',
+                    survivalType: g.survivalType || 'timer',
+                    survivalTimeLimit: g.survivalTimeLimit || 180,
+                    survivalStartLives: g.survivalStartLives || 3,
+                    survivalWinPoints: g.survivalWinPoints || 5,
+                    survivalLives: g.survivalLives || {},
+                    survivalEliminated: g.survivalEliminated || [],
+                    survivalRemainingSec: (g.mode === 'survival' && g.survivalPhase === 'running' && g.survivalType === 'timer') ? remainingSec : 0,
+                    mySurvivalVoteId: (player && g.survivalVotes) ? (g.survivalVotes[player.id] || null) : null,
+                    survivalVotedCount: Object.keys(g.survivalVotes || {}).length,
+                    survivalTotalActive: activeSurvivalPlayers.length,
+                    survivalResults: (g.mode === 'survival' && (g.survivalPhase === 'reveal' || g.survivalPhase === 'finished'))
+                        ? g.survivalResults
+                        : null,
+
+                    hasController: !!g.controllerConnected,
+                    hasMaster: !!g.masterConnected,
+                    showGamePin: !!g.showGamePin,
+                    players: g.players
+                };
+            }
+
+            initSurvivalState() {
+                const g = this.group;
+                if (!g.survivalLives) g.survivalLives = {};
+                if (!g.survivalEliminated) g.survivalEliminated = [];
+                const startLives = parseInt(g.survivalStartLives) || 3;
+                g.players.forEach(p => {
+                    if (g.survivalLives[p.id] === undefined) {
+                        g.survivalLives[p.id] = startLives;
+                    }
+                });
+            }
+
+            resetRoundState(targetMode) {
+                const g = this.group;
+                g.mode = targetMode;
+                g.locked = false;
+                g.lastWinner = null;
+                g.lastWinnerColor = null;
+                g.bannedUsers = [];
+                g.players.forEach(p => { p.currentText = ''; p.currentLie = ''; });
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                g.textPhase = 'idle';
+                g.drawPhase = 'idle';
+                g.drawPrompt = '';
+                g.drawings = [];
+                g.drawVotes = {};
+                g.drawResults = null;
+                g.liePhase = 'idle';
+                g.lieAnswers = [];
+                g.lieVotes = {};
+                g.lieCorrectAnswer = '';
+                g.lieResults = null;
+                g.quizPhase = 'idle';
+                g.quizAnswers = {};
+                g.quizCorrectChoice = null;
+                g.quizQuestion = '';
+                g.survivalPhase = 'idle';
+                g.survivalVotes = {};
+                g.survivalResults = null;
+                if (targetMode === 'survival') this.initSurvivalState();
+            }
+
+            handleEndpointDisconnect(epId) {
+                const ep = this.endpoints.get(epId);
+                if (!ep) return;
+                this.endpoints.delete(epId);
+
+                const g = this.group;
+                if (ep.userRole === 'master' && g.masterClientId === ep.clientId) {
+                    const stillHasMaster = [...this.endpoints.values()].some(o => o.userRole === 'master' && o.clientId === ep.clientId);
+                    if (!stillHasMaster) g.masterConnected = false;
+                }
+                if (ep.userRole === 'controller' && g.controllerClientId === ep.clientId) {
+                    const stillHasCtrl = [...this.endpoints.values()].some(o => o.userRole === 'controller' && o.clientId === ep.clientId);
+                    if (!stillHasCtrl) {
+                        g.controllerConnected = false;
+                        this.emitToRoom('controllerPresenceChanged', { hasController: false });
+                    }
+                }
+                if (ep.userRole === 'player' && ep.clientId) {
+                    const stillHasPlayer = [...this.endpoints.values()].some(o => o.userRole === 'player' && o.clientId === ep.clientId);
+                    if (!stillHasPlayer) {
+                        const player = g.players.find(p => p.id === ep.clientId);
+                        if (player) {
+                            player.connected = false;
+                            player.disconnectedAt = Date.now();
+                            this.emitToRoom('updatePlayerList', g.players);
+                        }
+                    }
+                }
+                this.persistState();
+            }
+
+            handleEvent(ep, event, data = {}) {
+                const g = this.group;
+
+                if (event === 'joinGroup') {
+                    const validRole = ['player', 'master', 'controller'].includes(data.role) ? data.role : 'player';
+                    const safeName = (data.name && typeof data.name === 'string' && data.name.trim()) ? data.name.trim().toUpperCase() : 'ANONYM';
+                    const safeColor = data.color || '#0070f3';
+                    const requestedCid = (data.clientId && typeof data.clientId === 'string' && data.clientId.trim()) ? data.clientId.trim() : ('cid_' + Math.random().toString(36).slice(2, 10));
+                    let assignedCid = requestedCid;
+
+                    if (validRole === 'master') {
+                        if (g.masterConnected && g.masterClientId !== requestedCid) {
+                            ep.send('joinError', { message: 'In dieser Lobby gibt es bereits einen aktiven Game Master!', code: 'ROLE_TAKEN', isAutoReconnect: !!data.isAutoReconnect });
+                            return;
+                        }
+                        g.masterClientId = requestedCid;
+                        g.masterConnected = true;
+                    } else if (validRole === 'controller') {
+                        if (g.controllerConnected && g.controllerClientId !== requestedCid) {
+                            ep.send('joinError', { message: 'In dieser Lobby gibt es bereits einen aktiven Controller!', code: 'ROLE_TAKEN', isAutoReconnect: !!data.isAutoReconnect });
+                            return;
+                        }
+                        g.controllerClientId = requestedCid;
+                        g.controllerConnected = true;
+                    } else {
+                        let existingPlayer = g.players.find(p => p.id === requestedCid);
+                        if (!existingPlayer) {
+                            existingPlayer = g.players.find(p => p.name === safeName && p.connected === false);
+                        }
+                        if (!existingPlayer) {
+                            const activeDuplicate = g.players.find(p => p.name === safeName && p.connected !== false);
+                            if (activeDuplicate) {
+                                ep.send('joinError', { message: `Der Name "${safeName}" wird in dieser Lobby bereits aktiv verwendet!`, code: 'NAME_TAKEN', isAutoReconnect: !!data.isAutoReconnect });
+                                return;
+                            }
+                            const newPlayer = {
+                                id: requestedCid,
+                                name: safeName,
+                                color: safeColor,
+                                points: 0,
+                                currentText: '',
+                                currentLie: '',
+                                connected: true
+                            };
+                            g.players.push(newPlayer);
+                            assignedCid = newPlayer.id;
+                            if (g.mode === 'survival') this.initSurvivalState();
+                        } else {
+                            existingPlayer.connected = true;
+                            existingPlayer.color = safeColor;
+                            existingPlayer.name = safeName;
+                            delete existingPlayer.disconnectedAt;
+                            assignedCid = existingPlayer.id;
+                        }
+                    }
+
+                    // Drop any stale duplicate endpoint for same client
+                    this.endpoints.forEach((other, otherId) => {
+                        if (otherId !== ep.id && other.clientId === assignedCid && other.userRole === validRole) {
+                            this.endpoints.delete(otherId);
+                            if (other.conn && other.conn.open) {
+                                try { other.conn.close(); } catch (e) {}
+                            }
+                        }
+                    });
+
+                    ep.clientId = assignedCid;
+                    ep.userRole = validRole;
+                    ep.userName = safeName;
+                    ep.userColor = safeColor;
+
+                    ep.send('syncState', this.buildSyncState(validRole, assignedCid));
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.emitToRoom('controllerPresenceChanged', { hasController: !!g.controllerConnected });
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'leaveGroup') {
+                    if (ep.userRole === 'master' && g.masterClientId === ep.clientId) {
+                        g.masterClientId = null;
+                        g.masterConnected = false;
+                    } else if (ep.userRole === 'controller' && g.controllerClientId === ep.clientId) {
+                        g.controllerClientId = null;
+                        g.controllerConnected = false;
+                        this.emitToRoom('controllerPresenceChanged', { hasController: false });
+                    } else if (ep.userRole === 'player') {
+                        g.players = g.players.filter(p => p.id !== ep.clientId);
+                        delete g.drawVotes[ep.clientId];
+                        delete g.quizAnswers[ep.clientId];
+                        delete g.survivalVotes[ep.clientId];
+                        this.emitToRoom('updatePlayerList', g.players);
+                    }
+                    this.endpoints.delete(ep.id);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'setMode') {
+                    if (['buzzer', 'text', 'draw', 'lie', 'quiz', 'survival'].includes(data.mode)) {
+                        this.resetRoundState(data.mode);
+                        this.emitToRoom('modeChanged', g.mode);
+                        this.emitToRoom('updatePlayerList', g.players);
+                        this.persistState();
+                    }
+                    return;
+                }
+
+                if (event === 'toggleMode') {
+                    const modes = ['buzzer', 'text', 'quiz', 'survival', 'draw', 'lie'];
+                    const nextIdx = (modes.indexOf(g.mode) + 1) % modes.length;
+                    this.resetRoundState(modes[nextIdx]);
+                    this.emitToRoom('modeChanged', g.mode);
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'toggleGamePin') {
+                    if (data && typeof data.show === 'boolean') g.showGamePin = data.show;
+                    else g.showGamePin = !g.showGamePin;
+                    this.emitToRoom('gamePinStateChanged', { show: g.showGamePin, groupId: this.pin });
+                    this.persistState();
+                    return;
+                }
+
+                // --- Draw Mode ---
+                if (event === 'startDrawingRound' && g.mode === 'draw') {
+                    clearTimeout(this.timerTimeout);
+                    g.drawPhase = 'drawing';
+                    g.drawPrompt = data.prompt && data.prompt.trim() ? data.prompt.trim() : 'Freies Meisterwerk';
+                    const timeLimit = parseInt(data.duration) || g.drawTimeLimit || 60;
+                    g.drawTimeLimit = timeLimit;
+                    g.drawings = [];
+                    g.drawVotes = {};
+                    g.drawResults = null;
+                    g.timerEndsAt = Date.now() + timeLimit * 1000;
+                    const activeCount = this.getConnectedPlayers().length || g.players.length;
+                    this.emitToRoom('drawingRoundStarted', { prompt: g.drawPrompt, duration: timeLimit, totalPlayers: activeCount });
+                    this.timerTimeout = setTimeout(() => this.requestAndFinishDrawingPhase(), timeLimit * 1000);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'submitDrawing' && g.mode === 'draw') {
+                    const player = g.players.find(p => p.id === ep.clientId);
+                    if (player) {
+                        g.drawings = g.drawings.filter(d => d.playerId !== player.id);
+                        g.drawings.push({
+                            id: 'art_' + Math.random().toString(36).substr(2, 9),
+                            playerId: player.id,
+                            playerName: player.name,
+                            playerColor: player.color,
+                            dataUrl: data.dataUrl,
+                            votesFirst: 0,
+                            votesSecond: 0,
+                            votesThird: 0,
+                            totalScore: 0
+                        });
+                        const activeCount = this.getConnectedPlayers().length || g.players.length;
+                        this.emitToRoom('drawingProgressUpdate', { submittedCount: g.drawings.length, totalPlayers: activeCount });
+                        if (g.drawPhase === 'drawing' && activeCount > 0 && g.drawings.length >= activeCount) {
+                            this.finishDrawingPhase();
+                        }
+                    }
+                    return;
+                }
+
+                if (event === 'endDrawingPhaseEarly') {
+                    this.requestAndFinishDrawingPhase();
+                    return;
+                }
+
+                if (event === 'submitVote' && g.mode === 'draw' && g.drawPhase === 'voting') {
+                    const player = g.players.find(p => p.id === ep.clientId);
+                    if (player) {
+                        const myDrawing = g.drawings.find(d => d.playerId === player.id);
+                        if (myDrawing && (data.firstId === myDrawing.id || data.secondId === myDrawing.id || data.thirdId === myDrawing.id)) return;
+                        g.drawVotes[player.id] = { firstId: data.firstId, secondId: data.secondId, thirdId: data.thirdId };
+                        const activeCount = this.getConnectedPlayers().length || g.players.length;
+                        this.emitToRoom('voteProgressUpdate', { votedCount: Object.keys(g.drawVotes).length, totalPlayers: activeCount });
+                    }
+                    return;
+                }
+
+                if (event === 'revealDrawResults' && g.mode === 'draw') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.drawPhase = 'reveal';
+                    g.drawings.forEach(d => { d.votesFirst = 0; d.votesSecond = 0; d.votesThird = 0; d.totalScore = 0; });
+                    const voteRanks = g.drawVoteRanks || 2;
+                    let p1 = 2, p2 = 1, p3 = 0;
+                    if (voteRanks === 1) { p1 = 1; p2 = 0; p3 = 0; }
+                    else if (voteRanks === 3) { p1 = 3; p2 = 2; p3 = 1; }
+                    Object.values(g.drawVotes).forEach(vote => {
+                        if (vote.firstId) { const d = g.drawings.find(i => i.id === vote.firstId); if (d) { d.votesFirst++; d.totalScore += p1; } }
+                        if (voteRanks >= 2 && vote.secondId) { const d = g.drawings.find(i => i.id === vote.secondId); if (d) { d.votesSecond++; d.totalScore += p2; } }
+                        if (voteRanks >= 3 && vote.thirdId) { const d = g.drawings.find(i => i.id === vote.thirdId); if (d) { d.votesThird++; d.totalScore += p3; } }
+                    });
+                    if (g.scoreMode === 'standard') {
+                        g.drawings.forEach(d => {
+                            const player = g.players.find(p => p.id === d.playerId);
+                            if (player && d.totalScore > 0) player.points += d.totalScore;
+                        });
+                    }
+                    const sorted = [...g.drawings].sort((a, b) => b.totalScore - a.totalScore);
+                    let currentRank = 1;
+                    sorted.forEach((d, idx) => {
+                        if (idx > 0 && d.totalScore < sorted[idx - 1].totalScore) currentRank = idx + 1;
+                        d.rank = currentRank;
+                    });
+                    const results = sorted.map(d => ({
+                        id: d.id, number: d.number, dataUrl: d.dataUrl,
+                        artistName: d.playerName, artistColor: d.playerColor,
+                        votesFirst: d.votesFirst, votesSecond: d.votesSecond, votesThird: d.votesThird,
+                        totalScore: d.totalScore, rank: d.rank
+                    }));
+                    g.drawResults = { prompt: g.drawPrompt, results, voteRanks, scoreMode: g.scoreMode };
+                    this.emitToRoom('drawResultsRevealed', g.drawResults);
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'resetDrawRound' && g.mode === 'draw') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.drawPhase = 'idle';
+                    g.drawings = [];
+                    g.drawVotes = {};
+                    g.drawResults = null;
+                    this.emitToRoom('drawRoundReset');
+                    this.persistState();
+                    return;
+                }
+
+                // --- Lie Mode ---
+                if (event === 'startLieRound' && g.mode === 'lie') {
+                    clearTimeout(this.timerTimeout);
+                    g.liePhase = 'writing';
+                    g.lieCorrectAnswer = (data.correctAnswer || '').trim();
+                    g.lieAnswers = [];
+                    g.lieVotes = {};
+                    g.lieResults = null;
+                    g.players.forEach(p => { p.currentLie = ''; });
+                    const timeLimit = parseInt(data.duration) || g.lieTimeLimit || 45;
+                    g.lieTimeLimit = timeLimit;
+                    g.timerEndsAt = Date.now() + timeLimit * 1000;
+                    const activeCount = this.getConnectedPlayers().length || g.players.length;
+                    this.emitToRoom('lieRoundStarted', { duration: timeLimit, totalPlayers: activeCount });
+                    this.timerTimeout = setTimeout(() => {
+                        g.timerEndsAt = null;
+                        this.emitToRoom('requestAutoSubmitLie');
+                        this.timerTimeout = setTimeout(() => this.finishLieWritingPhase(), 500);
+                    }, timeLimit * 1000);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'submitLieAnswer' && g.mode === 'lie' && g.liePhase === 'writing') {
+                    const player = g.players.find(p => p.id === ep.clientId);
+                    if (player) {
+                        player.currentLie = (data.text || '').trim();
+                        const submittedCount = g.players.filter(p => (p.currentLie || '').trim().length > 0).length;
+                        const activeCount = this.getConnectedPlayers().length || g.players.length;
+                        this.emitToRoom('lieProgressUpdate', { submittedCount, totalPlayers: activeCount });
+                    }
+                    return;
+                }
+
+                if (event === 'endLieWritingEarly' && g.mode === 'lie' && g.liePhase === 'writing') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    this.emitToRoom('requestAutoSubmitLie');
+                    this.timerTimeout = setTimeout(() => this.finishLieWritingPhase(), 500);
+                    return;
+                }
+
+                if (event === 'submitLieVote' && g.mode === 'lie' && g.liePhase === 'voting') {
+                    const player = g.players.find(p => p.id === ep.clientId);
+                    if (player) {
+                        const myAnswer = g.lieAnswers.find(a => a.playerId === player.id);
+                        if (myAnswer && myAnswer.id === data.answerId) return;
+                        g.lieVotes[player.id] = data.answerId;
+                        const votedCount = Object.keys(g.lieVotes).length;
+                        const activeCount = this.getConnectedPlayers().length || g.players.length;
+                        this.emitToRoom('lieVoteProgressUpdate', { votedCount, totalPlayers: activeCount });
+                    }
+                    return;
+                }
+
+                if (event === 'revealLieResults' && g.mode === 'lie') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.liePhase = 'reveal';
+                    g.lieAnswers.forEach(a => {
+                        a.voters = Object.entries(g.lieVotes)
+                            .filter(([, ansId]) => ansId === a.id)
+                            .map(([voterId]) => {
+                                const vp = g.players.find(p => p.id === voterId);
+                                return vp ? { name: vp.name, color: vp.color } : null;
+                            })
+                            .filter(Boolean);
+                    });
+                    if (g.scoreMode === 'standard') {
+                        g.lieAnswers.forEach(a => {
+                            if (a.isCorrect) {
+                                a.voters.forEach(v => {
+                                    const p = g.players.find(pl => pl.name === v.name);
+                                    if (p) p.points += 2;
+                                });
+                            } else {
+                                const author = g.players.find(p => p.id === a.playerId);
+                                if (author && a.voters.length > 0) author.points += a.voters.length;
+                            }
+                        });
+                    }
+                    const results = g.lieAnswers.map(a => ({
+                        id: a.id, text: a.text, isCorrect: a.isCorrect,
+                        authorName: a.isCorrect ? 'Die Wahrheit' : a.playerName,
+                        authorColor: a.isCorrect ? '#22c55e' : a.playerColor,
+                        playerName: a.playerName, playerColor: a.playerColor, voters: a.voters
+                    }));
+                    g.lieResults = { results, answers: results, correctAnswer: g.lieCorrectAnswer, scoreMode: g.scoreMode };
+                    this.emitToRoom('lieResultsRevealed', g.lieResults);
+                    this.persistState();
+                    if (g.scoreMode === 'standard') {
+                        setTimeout(() => this.emitToRoom('updatePlayerList', g.players), 1000);
+                    }
+                    return;
+                }
+
+                if (event === 'resetLieRound' && g.mode === 'lie') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.liePhase = 'idle';
+                    g.lieAnswers = [];
+                    g.lieVotes = {};
+                    g.lieCorrectAnswer = '';
+                    g.lieResults = null;
+                    g.players.forEach(p => { p.currentLie = ''; });
+                    this.emitToRoom('lieRoundReset');
+                    this.persistState();
+                    return;
+                }
+
+                // --- Quiz Mode ---
+                if (event === 'startQuizRound' && g.mode === 'quiz') {
+                    clearTimeout(this.timerTimeout);
+                    g.quizPhase = 'running';
+                    g.quizQuestion = (data.question || '').trim();
+                    g.quizAnswers = {};
+                    g.quizCorrectChoice = null;
+                    const timeLimit = parseInt(data.duration) || g.quizTimeLimit || 15;
+                    g.quizTimeLimit = timeLimit;
+                    g.timerEndsAt = Date.now() + timeLimit * 1000;
+                    const activeCount = this.getConnectedPlayers().length || g.players.length;
+                    this.emitToRoom('quizRoundStarted', { question: g.quizQuestion, duration: timeLimit, totalPlayers: activeCount });
+                    this.timerTimeout = setTimeout(() => this.finishQuizPhase(), timeLimit * 1000);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'submitQuizChoice' && g.mode === 'quiz' && g.quizPhase === 'running') {
+                    const player = g.players.find(p => p.id === ep.clientId);
+                    if (player && ['red', 'blue', 'yellow', 'green'].includes(data.choice) && !g.quizAnswers[player.id]) {
+                        g.quizAnswers[player.id] = {
+                            playerId: player.id, playerName: player.name, playerColor: player.color,
+                            choice: data.choice, time: Date.now()
+                        };
+                        const submittedCount = Object.keys(g.quizAnswers).length;
+                        const activeCount = this.getConnectedPlayers().length || g.players.length;
+                        this.emitToRoom('quizProgressUpdate', { submittedCount, totalPlayers: activeCount });
+                        if (activeCount > 0 && submittedCount >= activeCount) this.finishQuizPhase();
+                    }
+                    return;
+                }
+
+                if (event === 'endQuizEarly') {
+                    this.finishQuizPhase();
+                    return;
+                }
+
+                if (event === 'setQuizCorrectChoice' && g.mode === 'quiz' && ['red', 'blue', 'yellow', 'green'].includes(data.choice)) {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.quizPhase = 'revealed';
+                    g.quizCorrectChoice = data.choice;
+                    const speedPoints = parseInt(g.quizSpeedPoints) || 5;
+                    const results = this.buildQuizResults(false);
+                    const correctList = results[data.choice] || [];
+                    if (g.scoreMode === 'standard') {
+                        correctList.forEach((item, index) => {
+                            const pts = Math.max(1, speedPoints - index);
+                            item.earnedPoints = pts;
+                            const player = g.players.find(p => p.id === item.playerId);
+                            if (player) player.points += pts;
+                        });
+                    }
+                    this.emitToRoom('quizCorrectRevealed', { correctChoice: data.choice, results, scoreMode: g.scoreMode, speedPoints });
+                    this.persistState();
+                    if (g.scoreMode === 'standard') {
+                        setTimeout(() => this.emitToRoom('updatePlayerList', g.players), 1000);
+                    }
+                    return;
+                }
+
+                if (event === 'resetQuizRound' && g.mode === 'quiz') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.quizPhase = 'idle';
+                    g.quizAnswers = {};
+                    g.quizCorrectChoice = null;
+                    g.quizQuestion = '';
+                    this.emitToRoom('quizRoundReset');
+                    this.persistState();
+                    return;
+                }
+
+                // --- Survival Mode ---
+                if (event === 'startSurvivalRound' && g.mode === 'survival') {
+                    clearTimeout(this.timerTimeout);
+                    this.initSurvivalState();
+                    g.survivalVotes = {};
+                    g.survivalResults = null;
+                    if (g.survivalType === 'timer') {
+                        g.survivalPhase = 'running';
+                        const duration = parseInt(g.survivalTimeLimit) || 180;
+                        g.timerEndsAt = Date.now() + duration * 1000;
+                        this.emitToRoom('survivalRoundStarted', {
+                            type: 'timer', survivalType: 'timer', duration,
+                            lives: g.survivalLives, eliminated: g.survivalEliminated,
+                            startLives: parseInt(g.survivalStartLives) || 3
+                        });
+                        this.timerTimeout = setTimeout(() => this.transitionToSurvivalVoting(), duration * 1000);
+                    } else {
+                        g.survivalPhase = 'running';
+                        g.timerEndsAt = null;
+                        this.emitToRoom('survivalRoundStarted', {
+                            type: 'manual', survivalType: 'manual', duration: 0,
+                            lives: g.survivalLives, eliminated: g.survivalEliminated,
+                            startLives: parseInt(g.survivalStartLives) || 3
+                        });
+                    }
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'endSurvivalTimerEarly') {
+                    this.transitionToSurvivalVoting();
+                    return;
+                }
+
+                if (event === 'submitSurvivalVote' && g.mode === 'survival' && g.survivalPhase === 'voting') {
+                    const voter = g.players.find(p => p.id === ep.clientId);
+                    if (voter && (g.survivalLives[voter.id] || 0) > 0 && (g.survivalLives[data.targetPlayerId] || 0) > 0) {
+                        g.survivalVotes[voter.id] = data.targetPlayerId;
+                        const activePlayers = g.players.filter(p => (g.survivalLives[p.id] || 0) > 0);
+                        const votedCount = Object.keys(g.survivalVotes).length;
+                        this.emitToRoom('survivalVoteProgressUpdate', {
+                            votedCount, submittedCount: votedCount,
+                            totalActive: activePlayers.length, totalPlayers: activePlayers.length
+                        });
+                    }
+                    return;
+                }
+
+                if (event === 'revealSurvivalVotes' && g.mode === 'survival' && g.survivalPhase === 'voting') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.survivalPhase = 'reveal';
+                    const voteCounts = {};
+                    g.players.forEach(p => { voteCounts[p.id] = 0; });
+                    Object.values(g.survivalVotes || {}).forEach(tid => { if (voteCounts[tid] !== undefined) voteCounts[tid]++; });
+                    let maxVotes = 0;
+                    g.players.forEach(p => { if ((g.survivalLives[p.id] || 0) > 0 && voteCounts[p.id] > maxVotes) maxVotes = voteCounts[p.id]; });
+                    const losers = [];
+                    if (maxVotes > 0) {
+                        g.players.forEach(p => { if ((g.survivalLives[p.id] || 0) > 0 && voteCounts[p.id] === maxVotes) losers.push(p.id); });
+                    }
+                    losers.forEach(pid => {
+                        g.survivalLives[pid] = Math.max(0, (g.survivalLives[pid] || 1) - 1);
+                        if (g.survivalLives[pid] === 0 && !g.survivalEliminated.find(e => e.playerId === pid)) {
+                            const player = g.players.find(p => p.id === pid);
+                            g.survivalEliminated.push({
+                                playerId: pid,
+                                playerName: player ? player.name : 'Spieler',
+                                playerColor: player ? player.color : '#ffffff',
+                                rank: g.players.length - g.survivalEliminated.length
+                            });
+                        }
+                    });
+                    const activeRemaining = g.players.filter(p => (g.survivalLives[p.id] || 0) > 0);
+                    const allFinished = (activeRemaining.length <= 1);
+                    g.survivalResults = { type: 'reveal', voteCounts, losers, lives: g.survivalLives, eliminated: g.survivalEliminated, allFinished };
+                    this.emitToRoom('survivalVotesRevealed', g.survivalResults);
+                    this.persistState();
+                    if (allFinished) {
+                        setTimeout(() => { if (g.survivalPhase !== 'finished') this.endSurvivalGame(); }, 1800);
+                    }
+                    return;
+                }
+
+                if (event === 'manualDeductSurvivalLife' && g.mode === 'survival') {
+                    this.initSurvivalState();
+                    const tid = data.targetPlayerId;
+                    if ((g.survivalLives[tid] || 0) > 0) {
+                        g.survivalLives[tid] = Math.max(0, g.survivalLives[tid] - 1);
+                        if (g.survivalLives[tid] === 0 && !g.survivalEliminated.find(e => e.playerId === tid)) {
+                            const player = g.players.find(p => p.id === tid);
+                            g.survivalEliminated.push({
+                                playerId: tid,
+                                playerName: player ? player.name : 'Spieler',
+                                playerColor: player ? player.color : '#ffffff',
+                                rank: g.players.length - g.survivalEliminated.length
+                            });
+                        }
+                        const activeRemaining = g.players.filter(p => (g.survivalLives[p.id] || 0) > 0);
+                        const allFinished = (activeRemaining.length <= 1);
+                        this.emitToRoom('survivalLifeDeducted', { targetPlayerId: tid, lives: g.survivalLives, eliminated: g.survivalEliminated, allFinished });
+                        this.persistState();
+                        if (allFinished) {
+                            setTimeout(() => { if (g.survivalPhase !== 'finished') this.endSurvivalGame(); }, 1200);
+                        }
+                    }
+                    return;
+                }
+
+                if (event === 'endSurvivalGameAndScore' && g.mode === 'survival') {
+                    this.endSurvivalGame();
+                    return;
+                }
+
+                if (event === 'resetSurvivalRound' && g.mode === 'survival') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.survivalPhase = 'idle';
+                    g.survivalVotes = {};
+                    g.survivalEliminated = [];
+                    g.survivalLives = {};
+                    g.survivalResults = null;
+                    const startLives = parseInt(g.survivalStartLives) || 3;
+                    g.players.forEach(p => { g.survivalLives[p.id] = startLives; });
+                    this.emitToRoom('survivalRoundReset', { lives: g.survivalLives, eliminated: [] });
+                    this.persistState();
+                    return;
+                }
+
+                // --- Text Mode ---
+                if (event === 'startTextTimer' && g.mode === 'text') {
+                    g.textPhase = 'running';
+                    g.timerEndsAt = Date.now() + g.textTimeLimit * 1000;
+                    this.emitToRoom('textTimerStarted', g.textTimeLimit);
+                    clearTimeout(this.timerTimeout);
+                    this.timerTimeout = setTimeout(() => {
+                        g.timerEndsAt = null;
+                        g.textPhase = 'locked';
+                        this.emitToRoom('lockText', { scoreMode: g.scoreMode });
+                        this.persistState();
+                    }, g.textTimeLimit * 1000);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'endTextEarly' && g.mode === 'text') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.textPhase = 'locked';
+                    this.emitToRoom('lockText', { scoreMode: g.scoreMode });
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'resetText' && g.mode === 'text') {
+                    g.players.forEach(p => { p.currentText = ''; });
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    g.textPhase = 'idle';
+                    this.emitToRoom('modeChanged', 'text');
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'textModeScore' && g.mode === 'text') {
+                    const player = g.players.find(p => p.id === data.targetId);
+                    if (player) {
+                        if (data.isWin) player.points += parseInt(g.pointsPerWin);
+                        else if (g.minusPointsActive) player.points -= parseInt(g.minusPointsValue);
+                        if (!g.allowNegativeScore && player.points < 0) player.points = 0;
+                    }
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'updateText' && g.mode === 'text') {
+                    const player = g.players.find(p => p.id === ep.clientId);
+                    if (player) {
+                        player.currentText = data.text;
+                        this.emitToRoom('updatePlayerList', g.players);
+                    }
+                    return;
+                }
+
+                if (event === 'adjustPoints') {
+                    const player = g.players.find(p => p.id === data.targetId);
+                    if (player) {
+                        player.points += parseInt(data.amount);
+                        if (!g.allowNegativeScore && player.points < 0) player.points = 0;
+                    }
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.persistState();
+                    return;
+                }
+
+                // --- Buzzer Mode ---
+                if (event === 'buzz') {
+                    const safeBuzzName = (data.name || ep.userName || 'ANONYM').toUpperCase();
+                    const safeBuzzColor = data.color || ep.userColor || '#0070f3';
+                    if (g.mode === 'buzzer' && !g.locked && !g.bannedUsers.includes(safeBuzzName)) {
+                        g.locked = true;
+                        g.lastWinner = safeBuzzName;
+                        g.lastWinnerColor = safeBuzzColor;
+                        g.timerEndsAt = g.timeLimit > 0 ? (Date.now() + g.timeLimit * 1000) : null;
+                        this.emitToRoom('buzzed', { name: safeBuzzName, color: safeBuzzColor, timeLimit: g.timeLimit });
+                        if (g.timeLimit > 0) {
+                            clearTimeout(this.timerTimeout);
+                            this.timerTimeout = setTimeout(() => {
+                                if (g.locked && g.lastWinner === safeBuzzName) this.handleBan();
+                            }, g.timeLimit * 1000 + 500);
+                        }
+                        this.persistState();
+                    }
+                    return;
+                }
+
+                if (event === 'reset' && g.mode === 'buzzer') {
+                    clearTimeout(this.timerTimeout);
+                    g.timerEndsAt = null;
+                    if (g.lastWinner && g.scoreMode === 'standard') {
+                        const winner = g.players.find(p => p.name === g.lastWinner);
+                        if (winner) winner.points += parseInt(g.pointsPerWin);
+                    }
+                    g.locked = false;
+                    g.lastWinner = null;
+                    g.lastWinnerColor = null;
+                    g.bannedUsers = [];
+                    this.emitToRoom('updatePlayerList', g.players);
+                    this.emitToRoom('reset');
+                    this.persistState();
+                    return;
+                }
+
+                if (event === 'banAndReset') {
+                    this.handleBan();
+                    return;
+                }
+
+                if (event === 'updateSettings') {
+                    Object.assign(g, {
+                        timeLimit: data.timeLimitActive ? (parseInt(data.timeLimit) || 0) : 0,
+                        textTimeLimit: parseInt(data.textTimeLimit) || 30,
+                        drawTimeLimit: parseInt(data.drawTimeLimit) || 60,
+                        drawVoteRanks: parseInt(data.drawVoteRanks) || 2,
+                        lieTimeLimit: parseInt(data.lieTimeLimit) || 45,
+                        quizTimeLimit: parseInt(data.quizTimeLimit) || 15,
+                        quizSpeedPoints: Math.max(1, parseInt(data.quizSpeedPoints) || 5),
+                        survivalTimeLimit: Math.max(10, parseInt(data.survivalTimeLimit) || 180),
+                        survivalType: data.survivalType === 'manual' ? 'manual' : 'timer',
+                        survivalStartLives: Math.max(1, parseInt(data.survivalStartLives) || 3),
+                        survivalWinPoints: Math.max(1, parseInt(data.survivalWinPoints) || 5),
+                        scoreMode: data.scoreMode,
+                        pointsPerWin: data.pointsPerWin,
+                        minusPointsActive: data.minusPointsActive,
+                        minusPointsValue: data.minusPointsValue,
+                        allowNegativeScore: data.allowNegativeScore
+                    });
+                    this.emitToRoom('settingsUpdated', {
+                        timeLimit: g.timeLimit,
+                        timeLimitActive: g.timeLimit > 0,
+                        textTimeLimit: g.textTimeLimit,
+                        drawTimeLimit: g.drawTimeLimit,
+                        drawVoteRanks: g.drawVoteRanks,
+                        lieTimeLimit: g.lieTimeLimit,
+                        quizTimeLimit: g.quizTimeLimit,
+                        quizSpeedPoints: g.quizSpeedPoints,
+                        survivalTimeLimit: g.survivalTimeLimit,
+                        survivalType: g.survivalType,
+                        survivalStartLives: g.survivalStartLives,
+                        survivalWinPoints: g.survivalWinPoints,
+                        scoreMode: g.scoreMode,
+                        pointsPerWin: g.pointsPerWin,
+                        minusPointsActive: g.minusPointsActive,
+                        minusPointsValue: g.minusPointsValue,
+                        allowNegativeScore: g.allowNegativeScore
+                    });
+                    this.persistState();
+                    return;
+                }
+            }
+
+            finishDrawingPhase() {
+                const g = this.group;
+                if (!g || g.mode !== 'draw' || g.drawPhase === 'voting') return;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                g.drawPhase = 'voting';
+                const shuffled = [...g.drawings].sort(() => Math.random() - 0.5);
+                shuffled.forEach((d, idx) => { d.number = idx + 1; });
+                g.drawings = shuffled;
+                this.emitToRoom('startVotingPhase', {
+                    prompt: g.drawPrompt,
+                    voteRanks: g.drawVoteRanks || 2,
+                    drawings: g.drawings.map(d => ({ id: d.id, number: d.number, dataUrl: d.dataUrl, artistId: d.playerId }))
+                });
+                this.persistState();
+            }
+
+            requestAndFinishDrawingPhase() {
+                const g = this.group;
+                if (!g || g.mode !== 'draw' || g.drawPhase !== 'drawing') return;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                this.emitToRoom('requestAutoSubmitDrawing');
+                this.timerTimeout = setTimeout(() => this.finishDrawingPhase(), 600);
+            }
+
+            finishLieWritingPhase() {
+                const g = this.group;
+                if (!g || g.mode !== 'lie' || g.liePhase !== 'writing') return;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                g.liePhase = 'voting';
+                const answers = [];
+                g.players.forEach(p => {
+                    answers.push({
+                        id: 'lie_' + p.id, text: (p.currentLie || '').trim() || '-',
+                        isCorrect: false, playerId: p.id, playerName: p.name, playerColor: p.color
+                    });
+                });
+                answers.push({
+                    id: 'lie_correct', text: (g.lieCorrectAnswer || '').trim() || 'Die Wahrheit',
+                    isCorrect: true, playerId: 'controller', playerName: 'Wahrheit', playerColor: '#22c55e'
+                });
+                g.lieAnswers = [...answers].sort(() => Math.random() - 0.5);
+                g.lieVotes = {};
+                this.emitToRoom('startLieVotingPhase', {
+                    answers: g.lieAnswers.map(a => ({ id: a.id, text: a.text, authorId: a.playerId }))
+                });
+                this.persistState();
+            }
+
+            finishQuizPhase() {
+                const g = this.group;
+                if (!g || g.mode !== 'quiz' || g.quizPhase !== 'running') return;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                g.quizPhase = 'ended';
+                this.emitToRoom('quizEnded', {
+                    question: g.quizQuestion,
+                    results: this.buildQuizResults(false),
+                    totalPlayers: this.getConnectedPlayers().length || g.players.length
+                });
+                this.persistState();
+            }
+
+            transitionToSurvivalVoting() {
+                const g = this.group;
+                if (!g || g.mode !== 'survival' || g.survivalPhase === 'voting') return;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                g.survivalPhase = 'voting';
+                g.survivalVotes = {};
+                g.survivalResults = null;
+                const activePlayers = g.players.filter(p => (g.survivalLives[p.id] || 0) > 0);
+                this.emitToRoom('survivalVotingStarted', {
+                    lives: g.survivalLives, eliminated: g.survivalEliminated,
+                    players: g.players, totalActive: activePlayers.length, totalPlayers: activePlayers.length, votedCount: 0
+                });
+                this.persistState();
+            }
+
+            endSurvivalGame() {
+                const g = this.group;
+                if (!g || g.mode !== 'survival') return;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                g.survivalPhase = 'finished';
+                const activeRemaining = g.players.filter(p => (g.survivalLives[p.id] || 0) > 0)
+                    .sort((a, b) => (g.survivalLives[b.id] || 0) - (g.survivalLives[a.id] || 0));
+                const placements = [];
+                activeRemaining.forEach((p, idx) => {
+                    placements.push({ playerId: p.id, playerName: p.name, playerColor: p.color, rank: idx + 1, lives: g.survivalLives[p.id] || 0 });
+                });
+                [...g.survivalEliminated].sort((a, b) => a.rank - b.rank).forEach(e => {
+                    if (!placements.find(i => i.playerId === e.playerId)) {
+                        placements.push({ playerId: e.playerId, playerName: e.playerName, playerColor: e.playerColor, rank: e.rank, lives: 0 });
+                    }
+                });
+                const winPoints = parseInt(g.survivalWinPoints) || 5;
+                if (g.scoreMode === 'standard') {
+                    placements.forEach(item => {
+                        const earned = Math.max(0, winPoints - (item.rank - 1));
+                        item.earnedPoints = earned;
+                        const player = g.players.find(p => p.id === item.playerId);
+                        if (player) player.points += earned;
+                    });
+                } else {
+                    placements.forEach(item => { item.earnedPoints = 0; });
+                }
+                g.survivalResults = { type: 'finished', placements, scoreMode: g.scoreMode, winPoints };
+                this.emitToRoom('survivalGameEnded', g.survivalResults);
+                this.persistState();
+                if (g.scoreMode === 'standard') {
+                    setTimeout(() => this.emitToRoom('updatePlayerList', g.players), 1200);
+                }
+            }
+
+            handleBan() {
+                const g = this.group;
+                if (!g || !g.lastWinner) return;
+                const nameToBan = g.lastWinner;
+                if (g.scoreMode === 'standard' && g.minusPointsActive) {
+                    const player = g.players.find(p => p.name === nameToBan);
+                    if (player) {
+                        player.points -= parseInt(g.minusPointsValue);
+                        if (!g.allowNegativeScore && player.points < 0) player.points = 0;
+                    }
+                }
+                if (!g.bannedUsers.includes(nameToBan)) g.bannedUsers.push(nameToBan);
+                g.lastWinner = null;
+                g.lastWinnerColor = null;
+                g.locked = false;
+                clearTimeout(this.timerTimeout);
+                g.timerEndsAt = null;
+                this.emitToRoom('updatePlayerList', g.players);
+                this.emitToRoom('userBanned', { bannedName: nameToBan, allBanned: g.bannedUsers });
+                this.persistState();
+            }
+        }
+
+        function createP2PSocket() {
+            const listeners = {};
+            let peer = null;
+            let hostEngine = null;
+            let localEp = null;
+            let remoteConn = null;
+            let isHostMode = false;
+            let isDestroyed = false;
+            let lastHostPing = 0;
+            let reconnectTimer = null;
+            let clientWatchdog = null;
+            let hostKeepalive = null;
+            let lastJoinPayload = null;
+            let isConnecting = false;
+
+            function fire(event, data) {
+                const fns = listeners[event] || [];
+                fns.forEach(fn => {
+                    try { fn(data); } catch (e) { console.error(e); }
+                });
+            }
+
+            function cleanupPeerOnly() {
+                clearInterval(reconnectTimer);
+                clearInterval(clientWatchdog);
+                clearInterval(hostKeepalive);
+                reconnectTimer = null;
+                clientWatchdog = null;
+                hostKeepalive = null;
+                if (remoteConn) {
+                    try { remoteConn.close(); } catch (e) {}
+                    remoteConn = null;
+                }
+                if (hostEngine) {
+                    hostEngine.destroy();
+                    hostEngine = null;
+                }
+                localEp = null;
+                if (peer) {
+                    try { peer.destroy(); } catch (e) {}
+                    peer = null;
+                }
+                isConnecting = false;
+            }
+
+            async function startHostLobby(payload, restoredPin = null) {
+                await ensurePeerJsLoaded();
+                cleanupPeerOnly();
+                isHostMode = true;
+                isDestroyed = false;
+                lastJoinPayload = { ...payload, isHost: true };
+
+                let attempt = 0;
+                const tryOpenPin = (pin) => {
+                    const p = new Peer(PEER_PREFIX + pin, PEER_CONFIG);
+                    peer = p;
+                    let opened = false;
+
+                    p.on('open', () => {
+                        opened = true;
+                        let restoredState = null;
+                        if (restoredPin) {
+                            try {
+                                const raw = localStorage.getItem('qb_p2p_host_' + pin);
+                                if (raw) restoredState = JSON.parse(raw);
+                            } catch (e) {}
+                        }
+                        hostEngine = new LobbyHostEngine(pin, restoredState);
+                        localEp = hostEngine.attachLocalEndpoint((ev, d) => {
+                            setTimeout(() => fire(ev, d), 0);
+                        });
+                        p.on('connection', (conn) => {
+                            if (hostEngine) hostEngine.attachRemoteConn(conn);
+                        });
+                        hostKeepalive = setInterval(() => {
+                            if (peer && !peer.destroyed && peer.disconnected) {
+                                try { peer.reconnect(); } catch (e) {}
+                            }
+                        }, 10000);
+                        hostEngine.handleEvent(localEp, 'joinGroup', payload);
+                    });
+
+                    p.on('error', (err) => {
+                        if (!opened && err.type === 'unavailable-id' && !restoredPin && attempt < 6) {
+                            attempt++;
+                            try { p.destroy(); } catch (e) {}
+                            tryOpenPin(generateRandomPin());
+                            return;
+                        }
+                        if (!opened) {
+                            cleanupPeerOnly();
+                            fire('joinError', {
+                                message: restoredPin
+                                    ? 'Host-Lobby konnte nicht wiederhergestellt werden (PIN bereits belegt).'
+                                    : 'Verbindung zum Vermittlungs-Server fehlgeschlagen. Bitte erneut versuchen.',
+                                code: 'HOST_ERROR',
+                                isAutoReconnect: !!payload.isAutoReconnect
+                            });
+                        }
+                    });
+                };
+
+                tryOpenPin(restoredPin || generateRandomPin());
+            }
+
+            async function connectClientToHost(payload) {
+                await ensurePeerJsLoaded();
+                isHostMode = false;
+                isDestroyed = false;
+                lastJoinPayload = { ...payload, isHost: false };
+                const targetPeerId = PEER_PREFIX + payload.groupId;
+
+                clearInterval(reconnectTimer);
+                clearInterval(clientWatchdog);
+                if (remoteConn) {
+                    try { remoteConn.close(); } catch (e) {}
+                    remoteConn = null;
+                }
+
+                const openConnection = (isRetry) => {
+                    if (isDestroyed || isHostMode) return;
+                    if (isConnecting) return;
+                    isConnecting = true;
+
+                    const ensurePeer = () => new Promise((res, rej) => {
+                        if (peer && !peer.destroyed && !peer.disconnected && peer.open) {
+                            res(peer);
+                            return;
+                        }
+                        if (peer && !peer.destroyed && peer.disconnected) {
+                            try { peer.reconnect(); } catch (e) {}
+                        }
+                        if (peer && !peer.destroyed) {
+                            const onOpen = () => { res(peer); };
+                            peer.once('open', onOpen);
+                            setTimeout(() => {
+                                if (peer && peer.open) res(peer);
+                                else rej(new Error('Peer open timeout'));
+                            }, 5000);
+                            return;
+                        }
+                        const p = new Peer(undefined, PEER_CONFIG);
+                        peer = p;
+                        p.once('open', () => res(p));
+                        p.on('error', (err) => {
+                            if (err.type === 'peer-unavailable') {
+                                isConnecting = false;
+                                if (!isRetry && !inGame) {
+                                    cleanupPeerOnly();
+                                    fire('joinError', {
+                                        message: 'Keine Lobby mit diesem 6-stelligen Game PIN gefunden! (Host offline oder PIN falsch)',
+                                        code: 'ROOM_NOT_FOUND',
+                                        isAutoReconnect: !!payload.isAutoReconnect
+                                    });
+                                }
+                            }
+                        });
+                        setTimeout(() => {
+                            if (!p.open) rej(new Error('Peer timeout'));
+                        }, 7000);
+                    });
+
+                    ensurePeer().then((p) => {
+                        if (isDestroyed) { isConnecting = false; return; }
+                        const conn = p.connect(targetPeerId, { reliable: true });
+                        remoteConn = conn;
+                        let connOpened = false;
+
+                        const openTimer = setTimeout(() => {
+                            if (!connOpened) {
+                                isConnecting = false;
+                                try { conn.close(); } catch (e) {}
+                                if (!isRetry && !inGame) {
+                                    cleanupPeerOnly();
+                                    fire('joinError', {
+                                        message: 'Verbindung zur Lobby fehlgeschlagen (Zeitüberschreitung oder Netzwerk blockiert P2P).',
+                                        code: 'ROOM_NOT_FOUND',
+                                        isAutoReconnect: !!payload.isAutoReconnect
+                                    });
+                                }
+                            }
+                        }, 8000);
+
+                        conn.on('open', () => {
+                            connOpened = true;
+                            isConnecting = false;
+                            clearTimeout(openTimer);
+                            clearInterval(reconnectTimer);
+                            reconnectTimer = null;
+                            lastHostPing = Date.now();
+                            conn.send({
+                                event: 'joinGroup',
+                                data: { ...lastJoinPayload, isAutoReconnect: isRetry || !!lastJoinPayload.isAutoReconnect }
+                            });
+                            startClientWatchdog();
+                        });
+
+                        conn.on('data', (msg) => {
+                            lastHostPing = Date.now();
+                            if (!msg || typeof msg !== 'object') return;
+                            if (msg.event === '__ping') {
+                                if (conn.open) {
+                                    try { conn.send({ event: '__pong' }); } catch (e) {}
+                                }
+                                return;
+                            }
+                            if (msg.event === '__pong') return;
+                            fire(msg.event, msg.data);
+                        });
+
+                        const handleDrop = () => {
+                            clearTimeout(openTimer);
+                            isConnecting = false;
+                            if (remoteConn === conn) remoteConn = null;
+                            if (inGame && !isDestroyed && !isHostMode) {
+                                fire('disconnect');
+                                scheduleClientReconnect();
+                            }
+                        };
+
+                        conn.on('close', handleDrop);
+                        conn.on('error', handleDrop);
+                    }).catch(() => {
+                        isConnecting = false;
+                        if (!isRetry && !inGame) {
+                            cleanupPeerOnly();
+                            fire('joinError', {
+                                message: 'Vermittlungs-Server nicht erreichbar. Bitte Internetverbindung prüfen.',
+                                code: 'NETWORK_ERROR',
+                                isAutoReconnect: !!payload.isAutoReconnect
+                            });
+                        } else if (inGame) {
+                            fire('disconnect');
+                            scheduleClientReconnect();
+                        }
+                    });
+                };
+
+                const scheduleClientReconnect = () => {
+                    if (reconnectTimer || isDestroyed || isHostMode) return;
+                    reconnectTimer = setInterval(() => {
+                        if (!inGame || isDestroyed || isHostMode) {
+                            clearInterval(reconnectTimer);
+                            reconnectTimer = null;
+                            return;
+                        }
+                        if (remoteConn && remoteConn.open) {
+                            clearInterval(reconnectTimer);
+                            reconnectTimer = null;
+                            return;
+                        }
+                        openConnection(true);
+                    }, 2200);
+                };
+
+                const startClientWatchdog = () => {
+                    clearInterval(clientWatchdog);
+                    clientWatchdog = setInterval(() => {
+                        if (!inGame || isDestroyed || isHostMode) {
+                            clearInterval(clientWatchdog);
+                            return;
+                        }
+                        if (!remoteConn || !remoteConn.open || (Date.now() - lastHostPing > 11000)) {
+                            if (remoteConn) {
+                                try { remoteConn.close(); } catch (e) {}
+                                remoteConn = null;
+                            }
+                            fire('disconnect');
+                            scheduleClientReconnect();
+                        }
+                    }, 2500);
+                };
+
+                openConnection(false);
+            }
+
+            // Fire initial 'connect' once DOM & listeners are wired
+            setTimeout(() => fire('connect'), 0);
+
+            return {
+                isHosting: () => isHostMode,
+                on(event, fn) {
+                    if (!listeners[event]) listeners[event] = [];
+                    listeners[event].push(fn);
+                },
+                emit(event, data) {
+                    if (event === 'joinGroup') {
+                        if (data && (data.createNew || data.isHostRestore)) {
+                            startHostLobby(data, data.isHostRestore ? data.groupId : null).catch(() => {
+                                fire('joinError', { message: 'PeerJS konnte nicht geladen werden.', code: 'CDN_ERROR', isAutoReconnect: !!data.isAutoReconnect });
+                            });
+                        } else if (data) {
+                            connectClientToHost(data).catch(() => {
+                                fire('joinError', { message: 'PeerJS konnte nicht geladen werden.', code: 'CDN_ERROR', isAutoReconnect: !!data.isAutoReconnect });
+                            });
+                        }
+                        return;
+                    }
+                    if (event === 'leaveGroup') {
+                        isDestroyed = true;
+                        if (isHostMode && hostEngine && localEp) {
+                            hostEngine.handleEvent(localEp, 'leaveGroup', data);
+                        } else if (remoteConn && remoteConn.open) {
+                            try { remoteConn.send({ event: 'leaveGroup', data }); } catch (e) {}
+                        }
+                        cleanupPeerOnly();
+                        isHostMode = false;
+                        return;
+                    }
+                    if (event === 'checkRoomRoles') {
+                        return;
+                    }
+                    if (isHostMode && hostEngine && localEp) {
+                        hostEngine.handleEvent(localEp, event, data);
+                    } else if (remoteConn && remoteConn.open) {
+                        try { remoteConn.send({ event, data }); } catch (e) {}
+                    }
+                }
+            };
+        }
+
+        /* Game & P2P Logic */
+        const socket = createP2PSocket();
 
         const localHandlers = {};
         function onEvent(name, fn) {
@@ -3804,6 +5357,7 @@
                 name: myName,
                 color: myColor,
                 role: myRole,
+                isHost: socket.isHosting(),
                 savedAt: Date.now()
             };
             try {
@@ -3860,6 +5414,18 @@
             }
         }
 
+        function setJoinButtonBusy(isBusy) {
+            const btn = document.getElementById('join-submit-btn');
+            if (!btn) return;
+            btn.disabled = !!isBusy;
+            btn.style.opacity = isBusy ? '0.65' : '';
+            if (isBusy) {
+                btn.innerText = 'VERBINDE...';
+            } else {
+                updateSetupJoinButton();
+            }
+        }
+
         function onPinInputChange() {
             const pinInput = document.getElementById('room-pin');
             const hintEl = document.getElementById('pin-status-hint');
@@ -3867,15 +5433,9 @@
             const cleaned = pinInput.value.replace(/\D/g, '').slice(0, 6);
             if (pinInput.value !== cleaned) pinInput.value = cleaned;
             updateSetupJoinButton();
-
-            if (cleaned.length === 6) {
-                socket.emit('checkRoomRoles', { groupId: cleaned });
-            } else {
-                latestPinRoomStatus = null;
-                if (hintEl) {
-                    hintEl.classList.add('hidden');
-                    hintEl.classList.remove('found', 'missing');
-                }
+            if (hintEl) {
+                hintEl.classList.add('hidden');
+                hintEl.classList.remove('found', 'missing');
             }
         }
 
@@ -3978,12 +5538,14 @@
                         myRole = sess.role;
                         myName = sess.name || 'ANONYM';
                         myColor = sess.color || '#0070f3';
+                        setJoinButtonBusy(true);
                         socket.emit('joinGroup', {
                             groupId: currentGroupId,
                             clientId: myClientId,
                             name: myName,
                             color: myColor,
                             role: myRole,
+                            isHostRestore: !!sess.isHost,
                             isAutoReconnect: true
                         });
                         return;
@@ -3996,15 +5558,16 @@
                 if (lastRaw) {
                     const last = JSON.parse(lastRaw);
                     if (last && last.groupId && (Date.now() - (last.savedAt || 0) < 6 * 60 * 60 * 1000)) {
-                        socket.emit('checkRoomRoles', { groupId: last.groupId });
+                        const banner = document.getElementById('reconnect-banner');
+                        const info = document.getElementById('reconnect-banner-info');
+                        if (banner && info) {
+                            const roleLabel = last.role === 'master' ? 'Game Master' : last.role === 'controller' ? 'Controller' : last.name;
+                            info.innerText = `Lobby ${last.groupId} • ${roleLabel}`;
+                            banner.classList.remove('hidden');
+                        }
                     }
                 }
             } catch (e) {}
-
-            const pinVal = (document.getElementById('room-pin')?.value || '').replace(/\D/g, '');
-            if (pinVal.length === 6) {
-                socket.emit('checkRoomRoles', { groupId: pinVal });
-            }
         }
 
         function rejoinLastSession() {
@@ -4021,12 +5584,14 @@
                 myName = last.name || 'ANONYM';
                 myColor = last.color || '#e63946';
                 setRole(myRole);
+                setJoinButtonBusy(true);
                 socket.emit('joinGroup', {
                     groupId: currentGroupId,
                     clientId: myClientId,
                     name: myName,
                     color: myColor,
                     role: myRole,
+                    isHostRestore: !!last.isHost,
                     isAutoReconnect: false
                 });
             } catch (e) {}
@@ -4051,23 +5616,15 @@
         });
 
         socket.on('connect', () => {
-            if (inGame && currentGroupId) {
-                socket.emit('joinGroup', {
-                    groupId: currentGroupId,
-                    clientId: myClientId,
-                    name: myName,
-                    color: myColor,
-                    role: myRole,
-                    isAutoReconnect: true
-                });
-            } else {
+            if (!inGame) {
                 checkInitialSavedSession();
             }
         });
 
         socket.on('joinError', (data) => {
             pendingAutoReconnect = false;
-            if (data.isAutoReconnect && data.code === 'ROOM_NOT_FOUND') {
+            setJoinButtonBusy(false);
+            if (data.isAutoReconnect && (data.code === 'ROOM_NOT_FOUND' || data.code === 'HOST_ERROR')) {
                 clearAllSavedSessionState();
                 hideConnectionBanner();
             } else {
@@ -4349,6 +5906,7 @@
         }
 
         socket.on('syncState', (state) => {
+            setJoinButtonBusy(false);
             const wasInGame = inGame;
             inGame = true;
             if (state.groupId) currentGroupId = state.groupId;
@@ -4426,6 +5984,7 @@
             const createNew = (myRole !== 'player' && rawPin.length === 0);
             currentGroupId = createNew ? '' : rawPin;
 
+            setJoinButtonBusy(true);
             socket.emit('joinGroup', {
                 groupId: rawPin,
                 clientId: myClientId,
