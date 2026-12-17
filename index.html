@@ -3667,7 +3667,7 @@
         </div>
     </div>
 
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" onerror="window.__peerJsLoadFailed=true"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js" onerror="window.__mqttLoadFailed=true"></script>
     <script>
         /* Ambient Animated Luminous Waves across the entire canvas (edges & corners) */
         (function() {
@@ -3783,41 +3783,20 @@
             render();
         })();
 
-        /* Peer-to-Peer Host Engine & Socket Bridge (PeerJS / WebRTC — runs 100% in browser for GitHub Pages) */
-        const PEER_PREFIX = 'qb-v1-';
-        const PEER_CONFIG = {
-            debug: 0,
-            config: {
-                iceServers: [
-                    { urls: 'stun:stun.l.google.com:19302' },
-                    { urls: 'stun:stun1.l.google.com:19302' },
-                    { urls: 'stun:stun.cloudflare.com:3478' },
-                    {
-                        urls: 'turn:openrelay.metered.ca:80',
-                        username: 'openrelayproject',
-                        credential: 'openrelayproject'
-                    },
-                    {
-                        urls: 'turn:openrelay.metered.ca:443',
-                        username: 'openrelayproject',
-                        credential: 'openrelayproject'
-                    },
-                    {
-                        urls: 'turns:openrelay.metered.ca:443?transport=tcp',
-                        username: 'openrelayproject',
-                        credential: 'openrelayproject'
-                    }
-                ]
-            }
-        };
+        /* Browser Host Engine & MQTT-over-WSS Transport (runs 100% in browser for GitHub Pages) */
+        const MQTT_TOPIC_PREFIX = 'quizbuzzer/v2/';
+        const MQTT_BROKERS = [
+            'wss://broker.emqx.io:8084/mqtt',
+            'wss://broker.hivemq.com:8884/mqtt'
+        ];
 
-        function ensurePeerJsLoaded() {
-            if (typeof window.Peer !== 'undefined') return Promise.resolve();
+        function ensureMqttLoaded() {
+            if (typeof window.mqtt !== 'undefined') return Promise.resolve();
             return new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
-                s.onload = () => (typeof window.Peer !== 'undefined' ? resolve() : reject(new Error('PeerJS unavailable')));
-                s.onerror = () => reject(new Error('PeerJS CDN failed'));
+                s.src = 'https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js';
+                s.onload = () => (typeof window.mqtt !== 'undefined' ? resolve() : reject(new Error('MQTT unavailable')));
+                s.onerror = () => reject(new Error('MQTT CDN failed'));
                 document.head.appendChild(s);
             });
         }
@@ -3827,9 +3806,11 @@
         }
 
         class LobbyHostEngine {
-            constructor(pin, restoredState = null) {
+            constructor(pin, restoredState = null, transport = null) {
                 this.pin = pin;
-                this.endpoints = new Map(); // endpointId -> { id, send, clientId, userRole, userName, userColor, lastSeen, isLocal, conn }
+                this.instanceId = 'h_' + Math.random().toString(36).slice(2, 10);
+                this.transport = transport;
+                this.endpoints = new Map();
                 this.timerTimeout = null;
                 this.pingInterval = null;
                 this.group = restoredState ? this.hydrateState(restoredState) : this.createInitialState();
@@ -3913,11 +3894,6 @@
             destroy() {
                 clearTimeout(this.timerTimeout);
                 clearInterval(this.pingInterval);
-                this.endpoints.forEach(ep => {
-                    if (ep.conn && ep.conn.open) {
-                        try { ep.conn.close(); } catch (e) {}
-                    }
-                });
                 this.endpoints.clear();
                 try { localStorage.removeItem('qb_p2p_host_' + this.pin); } catch (e) {}
             }
@@ -3928,19 +3904,14 @@
                     const now = Date.now();
                     this.endpoints.forEach((ep, epId) => {
                         if (ep.isLocal) return;
-                        if (!ep.opened) {
-                            if (now - ep.createdAt > 20000) {
-                                this.handleEndpointDisconnect(epId);
-                            }
-                            return;
-                        }
-                        if (now - ep.lastSeen > 12000 || !ep.conn || !ep.conn.open) {
+                        if (now - ep.lastSeen > 12500) {
                             this.handleEndpointDisconnect(epId);
-                        } else {
-                            try { ep.conn.send({ event: '__ping' }); } catch (e) {}
                         }
                     });
-                }, 3000);
+                    if (this.transport && this.transport.broadcast) {
+                        this.transport.broadcast('__ping', { hostInstanceId: this.instanceId });
+                    }
+                }, 3500);
             }
 
             attachLocalEndpoint(sendFn) {
@@ -3949,7 +3920,6 @@
                     isLocal: true,
                     opened: true,
                     createdAt: Date.now(),
-                    conn: null,
                     send: sendFn,
                     clientId: null,
                     userRole: null,
@@ -3961,50 +3931,44 @@
                 return ep;
             }
 
-            attachRemoteConn(conn) {
-                const epId = 'ep_' + Math.random().toString(36).slice(2, 10);
-                const ep = {
-                    id: epId,
-                    isLocal: false,
-                    opened: !!conn.open,
-                    createdAt: Date.now(),
-                    conn,
-                    send: (event, data) => {
-                        if (conn.open) {
-                            try { conn.send({ event, data }); } catch (e) {}
-                        }
-                    },
-                    clientId: null,
-                    userRole: null,
-                    userName: null,
-                    userColor: null,
-                    lastSeen: Date.now()
-                };
-                this.endpoints.set(epId, ep);
-
-                conn.on('open', () => {
-                    ep.opened = true;
-                    ep.lastSeen = Date.now();
-                });
-
-                conn.on('data', (msg) => {
-                    ep.opened = true;
-                    ep.lastSeen = Date.now();
-                    if (!msg || typeof msg !== 'object') return;
-                    if (msg.event === '__pong') return;
-                    if (msg.event === '__ping') {
-                        ep.send('__pong');
-                        return;
-                    }
-                    this.handleEvent(ep, msg.event, msg.data);
-                });
-
-                conn.on('close', () => this.handleEndpointDisconnect(epId));
-                conn.on('error', () => this.handleEndpointDisconnect(epId));
+            handleRemoteMessage(fromEpId, event, data) {
+                if (!fromEpId || !event) return;
+                let ep = this.endpoints.get(fromEpId);
+                if (!ep) {
+                    if (event !== 'joinGroup') return;
+                    ep = {
+                        id: fromEpId,
+                        isLocal: false,
+                        opened: true,
+                        createdAt: Date.now(),
+                        send: (ev, d) => {
+                            if (this.transport && this.transport.sendDirect) {
+                                this.transport.sendDirect(fromEpId, ev, d);
+                            }
+                        },
+                        clientId: null,
+                        userRole: null,
+                        userName: null,
+                        userColor: null,
+                        lastSeen: Date.now()
+                    };
+                    this.endpoints.set(fromEpId, ep);
+                }
+                ep.lastSeen = Date.now();
+                if (event === '__pong') return;
+                if (event === '__ping') {
+                    ep.send('__pong');
+                    return;
+                }
+                this.handleEvent(ep, event, data);
             }
 
             emitToRoom(event, data) {
-                this.endpoints.forEach(ep => ep.send(event, data));
+                const localEp = this.endpoints.get('__local_host__');
+                if (localEp) localEp.send(event, data);
+                if (this.transport && this.transport.broadcast) {
+                    this.transport.broadcast(event, data);
+                }
             }
 
             getConnectedPlayers() {
@@ -4268,9 +4232,6 @@
                     this.endpoints.forEach((other, otherId) => {
                         if (otherId !== ep.id && other.clientId === assignedCid && other.userRole === validRole) {
                             this.endpoints.delete(otherId);
-                            if (other.conn && other.conn.open) {
-                                try { other.conn.close(); } catch (e) {}
-                            }
                         }
                     });
 
@@ -5053,20 +5014,21 @@
             }
         }
 
-        function createP2PSocket() {
+        function createMqttSocket() {
             const listeners = {};
-            let peer = null;
+            let client = null;
             let hostEngine = null;
             let localEp = null;
-            let remoteConn = null;
             let isHostMode = false;
             let isDestroyed = false;
+            let myEpId = 'ep_' + Math.random().toString(36).slice(2, 10);
+            let activePin = '';
             let lastHostPing = 0;
-            let reconnectTimer = null;
+            let seenHostInstanceId = null;
             let clientWatchdog = null;
-            let hostKeepalive = null;
             let lastJoinPayload = null;
-            let isConnecting = false;
+            let joinTimeout = null;
+            let joinRetryTimer = null;
 
             function fire(event, data) {
                 const fns = listeners[event] || [];
@@ -5075,261 +5037,275 @@
                 });
             }
 
-            function cleanupPeerOnly() {
-                clearInterval(reconnectTimer);
+            function cleanupTransport() {
+                clearTimeout(joinTimeout);
+                clearTimeout(joinRetryTimer);
                 clearInterval(clientWatchdog);
-                clearInterval(hostKeepalive);
-                reconnectTimer = null;
+                joinTimeout = null;
+                joinRetryTimer = null;
                 clientWatchdog = null;
-                hostKeepalive = null;
-                if (remoteConn) {
-                    try { remoteConn.close(); } catch (e) {}
-                    remoteConn = null;
-                }
                 if (hostEngine) {
                     hostEngine.destroy();
                     hostEngine = null;
                 }
                 localEp = null;
-                if (peer) {
-                    try { peer.destroy(); } catch (e) {}
-                    peer = null;
+                if (client) {
+                    try { client.end(true); } catch (e) {}
+                    client = null;
                 }
-                isConnecting = false;
+                seenHostInstanceId = null;
+            }
+
+            function connectBroker(brokerIndex = 0) {
+                return new Promise((resolve, reject) => {
+                    const url = MQTT_BROKERS[brokerIndex];
+                    if (!url) {
+                        reject(new Error('All brokers failed'));
+                        return;
+                    }
+                    const c = window.mqtt.connect(url, {
+                        clientId: 'qb_' + Math.random().toString(36).slice(2, 12),
+                        clean: true,
+                        keepalive: 25,
+                        reconnectPeriod: 1500,
+                        connectTimeout: 6500
+                    });
+                    let settled = false;
+                    const fallbackTimer = setTimeout(() => {
+                        if (!settled) {
+                            settled = true;
+                            try { c.end(true); } catch (e) {}
+                            connectBroker(brokerIndex + 1).then(resolve, reject);
+                        }
+                    }, 6500);
+
+                    c.once('connect', () => {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(fallbackTimer);
+                            resolve({ client: c, brokerIndex });
+                        }
+                    });
+                    c.on('error', () => {
+                        if (!settled && brokerIndex + 1 < MQTT_BROKERS.length) {
+                            settled = true;
+                            clearTimeout(fallbackTimer);
+                            try { c.end(true); } catch (e) {}
+                            connectBroker(brokerIndex + 1).then(resolve, reject);
+                        }
+                    });
+                });
             }
 
             async function startHostLobby(payload, restoredPin = null) {
-                await ensurePeerJsLoaded();
-                cleanupPeerOnly();
+                await ensureMqttLoaded();
+                cleanupTransport();
                 isHostMode = true;
                 isDestroyed = false;
+
+                const pin = restoredPin || generateRandomPin();
+                activePin = pin;
                 lastJoinPayload = { ...payload, isHost: true };
 
-                let attempt = 0;
-                const tryOpenPin = (pin) => {
-                    const p = new Peer(PEER_PREFIX + pin, PEER_CONFIG);
-                    peer = p;
-                    let opened = false;
-
-                    p.on('open', () => {
-                        opened = true;
-                        let restoredState = null;
-                        if (restoredPin) {
-                            try {
-                                const raw = localStorage.getItem('qb_p2p_host_' + pin);
-                                if (raw) restoredState = JSON.parse(raw);
-                            } catch (e) {}
-                        }
-                        hostEngine = new LobbyHostEngine(pin, restoredState);
-                        localEp = hostEngine.attachLocalEndpoint((ev, d) => {
-                            setTimeout(() => fire(ev, d), 0);
-                        });
-                        p.on('connection', (conn) => {
-                            if (hostEngine) hostEngine.attachRemoteConn(conn);
-                        });
-                        hostKeepalive = setInterval(() => {
-                            if (peer && !peer.destroyed && peer.disconnected) {
-                                try { peer.reconnect(); } catch (e) {}
-                            }
-                        }, 10000);
-                        hostEngine.handleEvent(localEp, 'joinGroup', payload);
+                let c;
+                try {
+                    ({ client: c } = await connectBroker(0));
+                } catch (e) {
+                    cleanupTransport();
+                    fire('joinError', {
+                        message: 'Verbindung zum Server fehlgeschlagen. Bitte Internetverbindung prüfen.',
+                        code: 'NETWORK_ERROR',
+                        isAutoReconnect: !!payload.isAutoReconnect
                     });
+                    return;
+                }
+                if (isDestroyed) {
+                    try { c.end(true); } catch (e) {}
+                    return;
+                }
+                client = c;
 
-                    p.on('error', (err) => {
-                        if (!opened && err.type === 'unavailable-id' && !restoredPin && attempt < 6) {
-                            attempt++;
-                            try { p.destroy(); } catch (e) {}
-                            tryOpenPin(generateRandomPin());
-                            return;
-                        }
-                        if (!opened) {
-                            cleanupPeerOnly();
-                            fire('joinError', {
-                                message: restoredPin
-                                    ? 'Host-Lobby konnte nicht wiederhergestellt werden (PIN bereits belegt).'
-                                    : 'Verbindung zum Vermittlungs-Server fehlgeschlagen. Bitte erneut versuchen.',
-                                code: 'HOST_ERROR',
-                                isAutoReconnect: !!payload.isAutoReconnect
-                            });
-                        }
-                    });
-                };
+                const hostTopic = MQTT_TOPIC_PREFIX + pin + '/host';
+                const broadcastTopic = MQTT_TOPIC_PREFIX + pin + '/broadcast';
+                const directPrefix = MQTT_TOPIC_PREFIX + pin + '/direct/';
 
-                tryOpenPin(restoredPin || generateRandomPin());
-            }
-
-            async function connectClientToHost(payload) {
-                await ensurePeerJsLoaded();
-                isHostMode = false;
-                isDestroyed = false;
-                lastJoinPayload = { ...payload, isHost: false };
-                const targetPeerId = PEER_PREFIX + payload.groupId;
-
-                clearInterval(reconnectTimer);
-                clearInterval(clientWatchdog);
-                if (remoteConn) {
-                    try { remoteConn.close(); } catch (e) {}
-                    remoteConn = null;
+                let restoredState = null;
+                if (restoredPin) {
+                    try {
+                        const raw = localStorage.getItem('qb_p2p_host_' + pin);
+                        if (raw) restoredState = JSON.parse(raw);
+                    } catch (e) {}
                 }
 
-                const openConnection = (isRetry) => {
-                    if (isDestroyed || isHostMode) return;
-                    if (isConnecting) return;
-                    isConnecting = true;
-
-                    const ensurePeer = () => new Promise((res, rej) => {
-                        if (peer && !peer.destroyed && !peer.disconnected && peer.open) {
-                            res(peer);
-                            return;
+                hostEngine = new LobbyHostEngine(pin, restoredState, {
+                    broadcast: (event, data) => {
+                        if (client && client.connected) {
+                            try { client.publish(broadcastTopic, JSON.stringify({ event, data }), { qos: 0 }); } catch (e) {}
                         }
-                        if (peer && !peer.destroyed && peer.disconnected) {
-                            try { peer.reconnect(); } catch (e) {}
+                    },
+                    sendDirect: (epId, event, data) => {
+                        if (client && client.connected) {
+                            try { client.publish(directPrefix + epId, JSON.stringify({ event, data }), { qos: 0 }); } catch (e) {}
                         }
-                        if (peer && !peer.destroyed) {
-                            const onOpen = () => { res(peer); };
-                            peer.once('open', onOpen);
-                            setTimeout(() => {
-                                if (peer && peer.open) res(peer);
-                                else rej(new Error('Peer open timeout'));
-                            }, 5000);
-                            return;
-                        }
-                        const p = new Peer(undefined, PEER_CONFIG);
-                        peer = p;
-                        p.once('open', () => res(p));
-                        p.on('error', (err) => {
-                            if (err.type === 'peer-unavailable') {
-                                isConnecting = false;
-                                if (!isRetry && !inGame) {
-                                    cleanupPeerOnly();
-                                    fire('joinError', {
-                                        message: 'Keine Lobby mit diesem 6-stelligen Game PIN gefunden! (Host offline oder PIN falsch)',
-                                        code: 'ROOM_NOT_FOUND',
-                                        isAutoReconnect: !!payload.isAutoReconnect
-                                    });
-                                }
-                            }
-                        });
-                        setTimeout(() => {
-                            if (!p.open) rej(new Error('Peer timeout'));
-                        }, 7000);
-                    });
+                    }
+                });
 
-                    ensurePeer().then((p) => {
-                        if (isDestroyed) { isConnecting = false; return; }
-                        const conn = p.connect(targetPeerId, { serialization: 'json' });
-                        remoteConn = conn;
-                        let connOpened = false;
+                localEp = hostEngine.attachLocalEndpoint((ev, d) => {
+                    setTimeout(() => fire(ev, d), 0);
+                });
 
-                        const openTimer = setTimeout(() => {
-                            if (!connOpened) {
-                                isConnecting = false;
-                                try { conn.close(); } catch (e) {}
-                                if (!isRetry && !inGame) {
-                                    cleanupPeerOnly();
-                                    fire('joinError', {
-                                        message: 'Verbindung zur Lobby fehlgeschlagen (Zeitüberschreitung oder Netzwerk blockiert P2P).',
-                                        code: 'ROOM_NOT_FOUND',
-                                        isAutoReconnect: !!payload.isAutoReconnect
-                                    });
-                                }
-                            }
-                        }, 15000);
+                c.on('message', (topic, message) => {
+                    if (!hostEngine || topic !== hostTopic) return;
+                    try {
+                        const msg = JSON.parse(message.toString());
+                        hostEngine.handleRemoteMessage(msg.fromEpId, msg.event, msg.data);
+                    } catch (e) {}
+                });
 
-                        conn.on('open', () => {
-                            connOpened = true;
-                            isConnecting = false;
-                            clearTimeout(openTimer);
-                            clearInterval(reconnectTimer);
-                            reconnectTimer = null;
-                            lastHostPing = Date.now();
-                            conn.send({
-                                event: 'joinGroup',
-                                data: { ...lastJoinPayload, isAutoReconnect: isRetry || !!lastJoinPayload.isAutoReconnect }
-                            });
-                            startClientWatchdog();
-                        });
+                c.on('offline', () => {
+                    if (inGame && !isDestroyed) fire('disconnect');
+                });
+                c.on('close', () => {
+                    if (inGame && !isDestroyed) fire('disconnect');
+                });
+                c.on('connect', () => {
+                    c.subscribe(hostTopic, { qos: 0 });
+                    if (inGame && !isDestroyed) {
+                        fire('syncState', hostEngine.buildSyncState(myRole, myClientId));
+                    }
+                });
 
-                        conn.on('data', (msg) => {
-                            lastHostPing = Date.now();
-                            if (!msg || typeof msg !== 'object') return;
-                            if (msg.event === '__ping') {
-                                if (conn.open) {
-                                    try { conn.send({ event: '__pong' }); } catch (e) {}
-                                }
-                                return;
-                            }
-                            if (msg.event === '__pong') return;
-                            fire(msg.event, msg.data);
-                        });
-
-                        const handleDrop = () => {
-                            clearTimeout(openTimer);
-                            isConnecting = false;
-                            if (remoteConn === conn) remoteConn = null;
-                            if (inGame && !isDestroyed && !isHostMode) {
-                                fire('disconnect');
-                                scheduleClientReconnect();
-                            }
-                        };
-
-                        conn.on('close', handleDrop);
-                        conn.on('error', handleDrop);
-                    }).catch(() => {
-                        isConnecting = false;
-                        if (!isRetry && !inGame) {
-                            cleanupPeerOnly();
-                            fire('joinError', {
-                                message: 'Vermittlungs-Server nicht erreichbar. Bitte Internetverbindung prüfen.',
-                                code: 'NETWORK_ERROR',
-                                isAutoReconnect: !!payload.isAutoReconnect
-                            });
-                        } else if (inGame) {
-                            fire('disconnect');
-                            scheduleClientReconnect();
-                        }
-                    });
-                };
-
-                const scheduleClientReconnect = () => {
-                    if (reconnectTimer || isDestroyed || isHostMode) return;
-                    reconnectTimer = setInterval(() => {
-                        if (!inGame || isDestroyed || isHostMode) {
-                            clearInterval(reconnectTimer);
-                            reconnectTimer = null;
-                            return;
-                        }
-                        if (remoteConn && remoteConn.open) {
-                            clearInterval(reconnectTimer);
-                            reconnectTimer = null;
-                            return;
-                        }
-                        openConnection(true);
-                    }, 2200);
-                };
-
-                const startClientWatchdog = () => {
-                    clearInterval(clientWatchdog);
-                    clientWatchdog = setInterval(() => {
-                        if (!inGame || isDestroyed || isHostMode) {
-                            clearInterval(clientWatchdog);
-                            return;
-                        }
-                        if (!remoteConn || !remoteConn.open || (Date.now() - lastHostPing > 11000)) {
-                            if (remoteConn) {
-                                try { remoteConn.close(); } catch (e) {}
-                                remoteConn = null;
-                            }
-                            fire('disconnect');
-                            scheduleClientReconnect();
-                        }
-                    }, 2500);
-                };
-
-                openConnection(false);
+                c.subscribe(hostTopic, { qos: 0 }, () => {
+                    if (hostEngine && localEp) {
+                        hostEngine.handleEvent(localEp, 'joinGroup', payload);
+                    }
+                });
             }
 
-            // Fire initial 'connect' once DOM & listeners are wired
+            async function connectClientToHost(payload, startBrokerIdx = 0) {
+                await ensureMqttLoaded();
+                cleanupTransport();
+                isHostMode = false;
+                isDestroyed = false;
+                activePin = payload.groupId;
+                myEpId = 'ep_' + Math.random().toString(36).slice(2, 10);
+                lastJoinPayload = { ...payload, isHost: false };
+
+                let c;
+                let usedBrokerIdx = startBrokerIdx;
+                try {
+                    ({ client: c, brokerIndex: usedBrokerIdx } = await connectBroker(startBrokerIdx));
+                } catch (e) {
+                    cleanupTransport();
+                    fire('joinError', {
+                        message: 'Verbindung zum Server fehlgeschlagen. Bitte Internetverbindung prüfen.',
+                        code: 'NETWORK_ERROR',
+                        isAutoReconnect: !!payload.isAutoReconnect
+                    });
+                    return;
+                }
+                if (isDestroyed) {
+                    try { c.end(true); } catch (e) {}
+                    return;
+                }
+                client = c;
+
+                const hostTopic = MQTT_TOPIC_PREFIX + activePin + '/host';
+                const broadcastTopic = MQTT_TOPIC_PREFIX + activePin + '/broadcast';
+                const myDirectTopic = MQTT_TOPIC_PREFIX + activePin + '/direct/' + myEpId;
+                let gotInitialResponse = false;
+
+                const sendJoinNow = (isRetry) => {
+                    if (!client || !client.connected || isDestroyed) return;
+                    try {
+                        client.publish(hostTopic, JSON.stringify({
+                            fromEpId: myEpId,
+                            event: 'joinGroup',
+                            data: { ...lastJoinPayload, isAutoReconnect: isRetry || !!lastJoinPayload.isAutoReconnect }
+                        }), { qos: 0 });
+                    } catch (e) {}
+                };
+
+                c.on('message', (topic, message) => {
+                    if (topic !== broadcastTopic && topic !== myDirectTopic) return;
+                    let msg;
+                    try { msg = JSON.parse(message.toString()); } catch (e) { return; }
+                    if (!msg || !msg.event) return;
+
+                    lastHostPing = Date.now();
+
+                    if (msg.event === '__ping') {
+                        const hId = msg.data && msg.data.hostInstanceId;
+                        if (hId && seenHostInstanceId && hId !== seenHostInstanceId && inGame) {
+                            sendJoinNow(true);
+                        }
+                        if (hId) seenHostInstanceId = hId;
+                        if (client && client.connected) {
+                            try {
+                                client.publish(hostTopic, JSON.stringify({ fromEpId: myEpId, event: '__pong' }), { qos: 0 });
+                            } catch (e) {}
+                        }
+                        return;
+                    }
+                    if (msg.event === '__pong') return;
+
+                    if (msg.event === 'syncState' || msg.event === 'joinError') {
+                        gotInitialResponse = true;
+                        clearTimeout(joinTimeout);
+                        clearTimeout(joinRetryTimer);
+                    }
+                    fire(msg.event, msg.data);
+                });
+
+                c.on('offline', () => {
+                    if (inGame && !isDestroyed && !isHostMode) fire('disconnect');
+                });
+                c.on('close', () => {
+                    if (inGame && !isDestroyed && !isHostMode) fire('disconnect');
+                });
+                c.on('connect', () => {
+                    c.subscribe([broadcastTopic, myDirectTopic], { qos: 0 }, () => {
+                        if (inGame && !isDestroyed && !isHostMode) {
+                            sendJoinNow(true);
+                        }
+                    });
+                });
+
+                c.subscribe([broadcastTopic, myDirectTopic], { qos: 0 }, () => {
+                    lastHostPing = Date.now();
+                    sendJoinNow(false);
+
+                    joinRetryTimer = setTimeout(() => {
+                        if (!gotInitialResponse && !isDestroyed) sendJoinNow(false);
+                    }, 1800);
+
+                    joinTimeout = setTimeout(() => {
+                        if (!gotInitialResponse && !isDestroyed && !inGame) {
+                            if (usedBrokerIdx + 1 < MQTT_BROKERS.length) {
+                                connectClientToHost(payload, usedBrokerIdx + 1);
+                                return;
+                            }
+                            cleanupTransport();
+                            fire('joinError', {
+                                message: 'Keine Lobby mit diesem Game PIN gefunden! (Game Master offline oder PIN falsch)',
+                                code: 'ROOM_NOT_FOUND',
+                                isAutoReconnect: !!payload.isAutoReconnect
+                            });
+                        }
+                    }, 4200);
+
+                    clientWatchdog = setInterval(() => {
+                        if (!inGame || isDestroyed || isHostMode) return;
+                        if (!client || !client.connected || (Date.now() - lastHostPing > 12500)) {
+                            fire('disconnect');
+                            if (client && client.connected) {
+                                sendJoinNow(true);
+                            }
+                        }
+                    }, 3000);
+                });
+            }
+
             setTimeout(() => fire('connect'), 0);
 
             return {
@@ -5342,11 +5318,11 @@
                     if (event === 'joinGroup') {
                         if (data && (data.createNew || data.isHostRestore)) {
                             startHostLobby(data, data.isHostRestore ? data.groupId : null).catch(() => {
-                                fire('joinError', { message: 'PeerJS konnte nicht geladen werden.', code: 'CDN_ERROR', isAutoReconnect: !!data.isAutoReconnect });
+                                fire('joinError', { message: 'Verbindungsmodul konnte nicht geladen werden.', code: 'CDN_ERROR', isAutoReconnect: !!data.isAutoReconnect });
                             });
                         } else if (data) {
                             connectClientToHost(data).catch(() => {
-                                fire('joinError', { message: 'PeerJS konnte nicht geladen werden.', code: 'CDN_ERROR', isAutoReconnect: !!data.isAutoReconnect });
+                                fire('joinError', { message: 'Verbindungsmodul konnte nicht geladen werden.', code: 'CDN_ERROR', isAutoReconnect: !!data.isAutoReconnect });
                             });
                         }
                         return;
@@ -5355,11 +5331,14 @@
                         isDestroyed = true;
                         if (isHostMode && hostEngine && localEp) {
                             hostEngine.handleEvent(localEp, 'leaveGroup', data);
-                        } else if (remoteConn && remoteConn.open) {
-                            try { remoteConn.send({ event: 'leaveGroup', data }); } catch (e) {}
+                        } else if (client && client.connected && activePin) {
+                            try {
+                                client.publish(MQTT_TOPIC_PREFIX + activePin + '/host', JSON.stringify({ fromEpId: myEpId, event: 'leaveGroup', data }), { qos: 0 });
+                            } catch (e) {}
                         }
-                        cleanupPeerOnly();
+                        cleanupTransport();
                         isHostMode = false;
+                        activePin = '';
                         return;
                     }
                     if (event === 'checkRoomRoles') {
@@ -5367,15 +5346,17 @@
                     }
                     if (isHostMode && hostEngine && localEp) {
                         hostEngine.handleEvent(localEp, event, data);
-                    } else if (remoteConn && remoteConn.open) {
-                        try { remoteConn.send({ event, data }); } catch (e) {}
+                    } else if (client && client.connected && activePin) {
+                        try {
+                            client.publish(MQTT_TOPIC_PREFIX + activePin + '/host', JSON.stringify({ fromEpId: myEpId, event, data }), { qos: 0 });
+                        } catch (e) {}
                     }
                 }
             };
         }
 
-        /* Game & P2P Logic */
-        const socket = createP2PSocket();
+        /* Game & Realtime Logic */
+        const socket = createMqttSocket();
 
         const localHandlers = {};
         function onEvent(name, fn) {
